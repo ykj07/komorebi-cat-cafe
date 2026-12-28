@@ -111,6 +111,51 @@ button {
   transform: translateY(-1px);
 }
 
+.nearby-action-fab {
+  position: absolute;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1.5px solid hsla(22, 62%, 48%, 0.45);
+  background: hsla(40, 70%, 98%, 0.94);
+  backdrop-filter: blur(8px);
+  color: var(--ink-primary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  box-shadow: 0 8px 24px hsla(24, 42%, 18%, 0.16);
+  z-index: 14;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.nearby-action-fab[hidden] {
+  display: none;
+}
+
+.nearby-action-fab:hover {
+  background: var(--accent-amber-soft);
+  transform: translateX(-50%) translateY(-2px);
+}
+
+.nearby-action-fab kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--accent-terracotta);
+  color: #fffaf4;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
 .hud-bar {
   position: absolute;
   top: 14px;

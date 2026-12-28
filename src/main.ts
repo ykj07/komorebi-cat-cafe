@@ -2,7 +2,7 @@ import './styles/main.css';
 import { CanvasRenderer } from './canvas/renderer.ts';
 import { AudioEngine } from './engine/audio.ts';
 import { GameEngine } from './engine/game.ts';
-import { Scene3DRenderer } from './scene3d/renderer3d.ts';
+import { Scene3DRenderer, type NearbyPrompt } from './scene3d/renderer3d.ts';
 import { UIController } from './ui/ui.ts';
 
 interface GameRenderer {
@@ -24,10 +24,22 @@ function bootstrap(): void {
   let renderer: GameRenderer;
   const camBtn = document.getElementById('btn-camera-preset') as HTMLButtonElement | null;
   const camLabel = document.getElementById('camera-preset-label');
+  const nearbyBtn = document.getElementById('btn-nearby-action') as HTMLButtonElement | null;
+  const nearbyLabel = document.getElementById('nearby-action-label');
+
+  const handlePromptChange = (prompt: NearbyPrompt | null) => {
+    if (!nearbyBtn || !nearbyLabel) return;
+    if (prompt) {
+      nearbyLabel.textContent = prompt.label;
+      nearbyBtn.hidden = false;
+    } else {
+      nearbyBtn.hidden = true;
+    }
+  };
 
   try {
     if (!overlay) throw new Error('Missing overlay canvas');
-    const r3d = new Scene3DRenderer(canvas, overlay, engine);
+    const r3d = new Scene3DRenderer(canvas, overlay, engine, handlePromptChange);
     renderer = r3d;
     if (camBtn && camLabel) {
       camLabel.textContent = r3d.getCameraPresetLabel();
@@ -37,10 +49,15 @@ function bootstrap(): void {
         camLabel.textContent = r3d.cycleCameraPreset();
       });
     }
+    if (nearbyBtn) {
+      nearbyBtn.addEventListener('click', () => {
+        r3d.triggerNearbyInteraction();
+      });
+    }
   } catch {
-    // Graceful automatic fallback to 2D Canvas if WebGL is unavailable
     renderer = new CanvasRenderer(canvas, engine);
     if (camBtn) camBtn.hidden = true;
+    if (nearbyBtn) nearbyBtn.hidden = true;
     if (overlay) overlay.hidden = true;
   }
 

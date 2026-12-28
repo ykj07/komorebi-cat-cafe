@@ -8,6 +8,7 @@ import {
   PLOT_POSITIONS,
 } from '../engine/game.ts';
 import type { TimePhase } from '../types.ts';
+import { resolveWorldCollision } from './collision.ts';
 import { simTo3D, world3DToSim } from './coords.ts';
 import {
   buildAccessoryMesh,
@@ -16,17 +17,24 @@ import {
   buildCourtyardDecor,
   buildEnvironmentAndPatio,
   buildGardenArea,
+  buildPlayerAvatar,
   buildSpecialGuestMesh,
   buildVisitorMesh,
   type CafeCabinRig,
   type CatMeshRig,
   type CourtyardDecorRig,
   type GardenRig,
+  type PlayerAvatarRig,
   type SpecialGuestMeshRig,
   type VisitorMeshRig,
 } from './models.ts';
 
-export type CameraPreset = 'overview' | 'cafe' | 'garden';
+export type CameraPreset = 'follow' | 'overview' | 'cafe' | 'garden';
+
+export interface NearbyPrompt {
+  label: string;
+  action: () => void;
+}
 
 interface PhaseLighting {
   bg: number;
@@ -48,11 +56,11 @@ const PHASE_LIGHTING: Record<TimePhase, PhaseLighting> = {
     bg: 0xbfe2ee,
     fog: 0xdfeadb,
     sunColor: 0xfff3d1,
-    sunIntensity: 1.75,
+    sunIntensity: 1.8,
     hemiSky: 0xd9f0ff,
     hemiGround: 0x89a86b,
-    hemiIntensity: 0.95,
-    groundTint: 0x8db870,
+    hemiIntensity: 0.98,
+    groundTint: 0xffffff,
     sunPos: [-16, 18, 12],
     warmLights: 0.3,
     windowGlow: 0.25,
@@ -62,11 +70,11 @@ const PHASE_LIGHTING: Record<TimePhase, PhaseLighting> = {
     bg: 0xaad6ec,
     fog: 0xe6eed6,
     sunColor: 0xfff6dc,
-    sunIntensity: 1.95,
+    sunIntensity: 1.98,
     hemiSky: 0xd4ecff,
     hemiGround: 0x84a866,
-    hemiIntensity: 1.0,
-    groundTint: 0x87b36b,
+    hemiIntensity: 1.02,
+    groundTint: 0xffffff,
     sunPos: [-8, 23, 15],
     warmLights: 0.2,
     windowGlow: 0.2,
@@ -76,25 +84,25 @@ const PHASE_LIGHTING: Record<TimePhase, PhaseLighting> = {
     bg: 0xe09675,
     fog: 0xdca082,
     sunColor: 0xffa65c,
-    sunIntensity: 1.55,
+    sunIntensity: 1.6,
     hemiSky: 0xffbf96,
     hemiGround: 0x676b50,
-    hemiIntensity: 0.72,
-    groundTint: 0x7e8a55,
+    hemiIntensity: 0.78,
+    groundTint: 0xd9be9c,
     sunPos: [-22, 9, 10],
-    warmLights: 1.85,
-    windowGlow: 0.85,
+    warmLights: 2.0,
+    windowGlow: 0.9,
     starOpacity: 0.35,
   },
   night: {
     bg: 0x223554,
     fog: 0x2b4161,
     sunColor: 0xb8d4ff,
-    sunIntensity: 0.98,
+    sunIntensity: 1.02,
     hemiSky: 0x5c80b2,
     hemiGround: 0x355046,
-    hemiIntensity: 0.82,
-    groundTint: 0x4d705a,
+    hemiIntensity: 0.85,
+    groundTint: 0x739686,
     sunPos: [16, 19, -8],
     warmLights: 3.1,
     windowGlow: 1.45,
@@ -102,7 +110,11 @@ const PHASE_LIGHTING: Record<TimePhase, PhaseLighting> = {
   },
 };
 
-const CAMERA_PRESETS: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number]; label: string }> = {
+const CAMERA_PRESETS: Record<
+  CameraPreset,
+  { pos: [number, number, number]; target: [number, number, number]; label: string }
+> = {
+  follow: { pos: [-1.2, 13.4, 18.8], target: [-0.6, 1.1, 0.2], label: '跟随小人' },
   overview: { pos: [-1.8, 20.4, 31.6], target: [-1.2, 0.9, 0.2], label: '3D 全景' },
   cafe: { pos: [2.8, 7.6, 13.6], target: [2.0, 1.9, -2.6], label: '吧台近景' },
   garden: { pos: [-11.5, 10.5, 13.5], target: [-8.5, 0.9, -0.4], label: '花圃视角' },
@@ -113,11 +125,27 @@ interface CollectibleMeshEntry {
   mesh: THREE.Mesh;
 }
 
+interface BurstParticle3D {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+}
+
+function lerpAngle(current: number, target: number, t: number): number {
+  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * t;
+}
+
 export class Scene3DRenderer {
   private webglCanvas: HTMLCanvasElement;
   private overlayCanvas: HTMLCanvasElement;
   private overlayCtx: CanvasRenderingContext2D;
   private engine: GameEngine;
+  private onPromptChange?: (prompt: NearbyPrompt | null) => void;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -137,10 +165,24 @@ export class Scene3DRenderer {
   private gardenRig: GardenRig;
   private decorRig: CourtyardDecorRig;
 
+  // Playable 3D Barista Avatar
+  private playerRig: PlayerAvatarRig;
+  private playerPos = new THREE.Vector3(-0.8, 0.18, 0.6);
+  private playerYaw = 0;
+  private playerWalkPhase = 0;
+  private playerHop = 0;
+  private walkDestination: THREE.Vector3 | null = null;
+  private keysPressed = new Set<string>();
+  private currentNearbyPrompt: NearbyPrompt | null = null;
+  private lastPromptLabel = '';
+
   private catRigs = new Map<string, CatMeshRig>();
+  private catVisualPos = new Map<string, { x: number; z: number }>();
   private visitorRigs = new Map<number, VisitorMeshRig>();
   private specialGuestRig: SpecialGuestMeshRig | null = null;
   private collectibleMeshes = new Map<number, CollectibleMeshEntry>();
+  private burstParticles3D: BurstParticle3D[] = [];
+  private sharedBurstGeo = new THREE.SphereGeometry(0.14, 7, 7);
 
   // 3D Weather particle systems
   private rainLines: THREE.LineSegments;
@@ -154,7 +196,7 @@ export class Scene3DRenderer {
   private pointerDownPos = { x: 0, y: 0 };
   private hoveredCatId: string | null = null;
 
-  private currentPreset: CameraPreset = 'overview';
+  private currentPreset: CameraPreset = 'follow';
   private isLerpingCamera = false;
   private lerpTargetPos = new THREE.Vector3();
   private lerpTargetLook = new THREE.Vector3();
@@ -168,6 +210,7 @@ export class Scene3DRenderer {
     webglCanvas: HTMLCanvasElement,
     overlayCanvas: HTMLCanvasElement,
     engine: GameEngine,
+    onPromptChange?: (prompt: NearbyPrompt | null) => void,
   ) {
     this.webglCanvas = webglCanvas;
     this.overlayCanvas = overlayCanvas;
@@ -175,8 +218,8 @@ export class Scene3DRenderer {
     if (!octx) throw new Error('Could not initialize 2D overlay context');
     this.overlayCtx = octx;
     this.engine = engine;
+    this.onPromptChange = onPromptChange;
 
-    // 1. WebGLRenderer with soft shadows & Polaroid buffer preservation
     this.renderer = new THREE.WebGLRenderer({
       canvas: webglCanvas,
       antialias: true,
@@ -188,23 +231,22 @@ export class Scene3DRenderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.05;
 
-    // 2. Scene, Fog & Camera
     this.scene = new THREE.Scene();
     this.scene.background = this.curBgColor.clone();
-    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0115);
+    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.011);
 
     this.camera = new THREE.PerspectiveCamera(40, 1.4, 0.5, 160);
-    const p = CAMERA_PRESETS.overview;
+    const p = CAMERA_PRESETS.follow;
     this.camera.position.set(...p.pos);
 
     this.controls = new OrbitControls(this.camera, webglCanvas);
-    this.controls.target.set(...p.target);
+    this.controls.target.set(this.playerPos.x, 1.1, this.playerPos.z);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.enablePan = false;
-    this.controls.minDistance = 9.5;
+    this.controls.minDistance = 8.5;
     this.controls.maxDistance = 38;
     this.controls.minPolarAngle = 0.28;
     this.controls.maxPolarAngle = Math.PI * 0.44;
@@ -212,17 +254,17 @@ export class Scene3DRenderer {
       this.isLerpingCamera = false;
     });
 
-    // 3. Lights, Sun/Moon Orb & Starfield
+    // Lights & Sky Dome Elements
     this.hemiLight = new THREE.HemisphereLight(0xd4ecff, 0x84a866, 1.0);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff6dc, 1.9);
+    this.sunLight = new THREE.DirectionalLight(0xfff6dc, 1.95);
     this.sunLight.position.set(-8, 23, 15);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 70;
-    const d = 22;
+    const d = 23;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -236,7 +278,6 @@ export class Scene3DRenderer {
     );
     this.scene.add(this.sunOrb);
 
-    // 3D Starfield dome for sunset/night
     const starGeo = new THREE.BufferGeometry();
     const starCount = 160;
     const starPos = new Float32Array(starCount * 3);
@@ -259,7 +300,7 @@ export class Scene3DRenderer {
     this.starField = new THREE.Points(starGeo, this.starMat);
     this.scene.add(this.starField);
 
-    // 4. Static & Upgradeable World Structures
+    // Static & Upgradeable World Structures
     const env = buildEnvironmentAndPatio();
     this.envGroup = env.group;
     this.groundMat = env.groundMat;
@@ -275,7 +316,15 @@ export class Scene3DRenderer {
     this.decorRig = buildCourtyardDecor();
     this.scene.add(this.decorRig.group);
 
-    // 5. 3D Weather Particle Systems
+    // Playable 3D Barista Avatar!
+    this.playerRig = buildPlayerAvatar();
+    const startSafe = resolveWorldCollision(this.playerPos.x, this.playerPos.z, 0.58);
+    this.playerPos.set(startSafe.x, 0.18, startSafe.z);
+    this.playerRig.group.position.copy(this.playerPos);
+    this.scene.add(this.playerRig.group);
+    this.scene.add(this.playerRig.walkTargetRing);
+
+    // 3D Weather Particles
     const rainCount = 260;
     this.rainPositions = new Float32Array(rainCount * 6);
     for (let i = 0; i < rainCount; i++) {
@@ -330,7 +379,7 @@ export class Scene3DRenderer {
     this.petalPoints.visible = false;
     this.scene.add(this.petalPoints);
 
-    this.bindPointerEvents();
+    this.bindInputEvents();
     this.resize();
   }
 
@@ -339,14 +388,27 @@ export class Scene3DRenderer {
   }
 
   public cycleCameraPreset(): string {
-    const order: CameraPreset[] = ['overview', 'cafe', 'garden'];
+    const order: CameraPreset[] = ['follow', 'overview', 'cafe', 'garden'];
     const idx = order.indexOf(this.currentPreset);
     this.currentPreset = order[(idx + 1) % order.length];
     const preset = CAMERA_PRESETS[this.currentPreset];
-    this.lerpTargetPos.set(...preset.pos);
-    this.lerpTargetLook.set(...preset.target);
+    if (this.currentPreset === 'follow') {
+      this.lerpTargetLook.set(this.playerPos.x, 1.1, this.playerPos.z);
+      this.lerpTargetPos.set(this.playerPos.x - 0.6, 13.4, this.playerPos.z + 18.2);
+    } else {
+      this.lerpTargetPos.set(...preset.pos);
+      this.lerpTargetLook.set(...preset.target);
+    }
     this.isLerpingCamera = true;
     return preset.label;
+  }
+
+  public triggerNearbyInteraction(): boolean {
+    if (!this.currentNearbyPrompt) return false;
+    this.engine.audio.unlock();
+    this.playerHop = 1;
+    this.currentNearbyPrompt.action();
+    return true;
   }
 
   public resize(): void {
@@ -385,7 +447,36 @@ export class Scene3DRenderer {
     );
   }
 
-  private bindPointerEvents(): void {
+  private bindInputEvents(): void {
+    // Keyboard movement (WASD / Arrow keys) + E/Space interaction
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (
+        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(
+          e.code,
+        )
+      ) {
+        this.keysPressed.add(e.code);
+        this.walkDestination = null;
+        this.playerRig.walkTargetRing.visible = false;
+      } else if (e.code === 'KeyE' || e.code === 'Space') {
+        if (this.currentNearbyPrompt) {
+          e.preventDefault();
+          this.triggerNearbyInteraction();
+        }
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keysPressed.delete(e.code);
+    });
+
+    window.addEventListener('blur', () => {
+      this.keysPressed.clear();
+    });
+
     this.webglCanvas.addEventListener('pointerdown', (e) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
     });
@@ -395,7 +486,6 @@ export class Scene3DRenderer {
         e.clientX - this.pointerDownPos.x,
         e.clientY - this.pointerDownPos.y,
       );
-      // Treat short taps (< 7px) as interactive clicks; longer drags orbit the 3D camera!
       if (dist > 7) return;
       this.handleCanvasTap(e.clientX, e.clientY);
     });
@@ -415,6 +505,33 @@ export class Scene3DRenderer {
     });
   }
 
+  private spawn3DBurst(pos: THREE.Vector3, colorHex: number, count = 7): void {
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(this.sharedBurstGeo, mat);
+      m.position.copy(pos);
+      const a = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = 1.4 + Math.random() * 1.8;
+      this.scene.add(m);
+      this.burstParticles3D.push({
+        mesh: m,
+        vx: Math.cos(a) * spd,
+        vy: 2.2 + Math.random() * 1.8,
+        vz: Math.sin(a) * spd,
+        life: 0,
+        maxLife: 0.65 + Math.random() * 0.35,
+      });
+    }
+  }
+
+  private facePlayerToward(tx: number, tz: number): void {
+    const dx = tx - this.playerPos.x;
+    const dz = tz - this.playerPos.z;
+    if (Math.hypot(dx, dz) > 0.1) {
+      this.playerYaw = Math.atan2(dx, dz);
+    }
+  }
+
   private handleCanvasTap(clientX: number, clientY: number): void {
     const ndc = this.getNDC(clientX, clientY);
     this.raycaster.setFromCamera(ndc, this.camera);
@@ -430,30 +547,38 @@ export class Scene3DRenderer {
         wy?: number;
       };
 
+      this.facePlayerToward(hit.point.x, hit.point.z);
+      this.playerHop = 0.8;
+
       if (data.kind === 'specialGuest' && this.engine.specialGuest) {
+        this.spawn3DBurst(hit.point.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xffe07d, 10);
         this.engine.handleWorldClick(this.engine.specialGuest.x, this.engine.specialGuest.y - 20);
         return;
       }
       if (data.kind === 'collectible' && data.uid !== undefined) {
         const col = this.engine.collectibles.find((c) => c.id === data.uid);
         if (col) {
+          this.spawn3DBurst(hit.point, 0xffe680, 8);
           this.engine.handleWorldClick(col.x, col.y);
           return;
         }
       }
       if (data.kind === 'cat' && data.id) {
         this.engine.audio.unlock();
+        this.spawn3DBurst(hit.point.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xf27d87, 7);
         this.engine.petCatById(data.id);
         return;
       }
       if (data.kind === 'visitor' && data.uid !== undefined) {
         const v = this.engine.visitors.find((x) => x.uid === data.uid);
         if (v) {
+          this.spawn3DBurst(hit.point.clone().add(new THREE.Vector3(0, 0.6, 0)), 0xf5c969, 7);
           this.engine.handleWorldClick(v.x, v.y - 24);
           return;
         }
       }
       if (data.kind === 'plot' && data.wx !== undefined && data.wy !== undefined) {
+        this.spawn3DBurst(hit.point.clone().add(new THREE.Vector3(0, 0.4, 0)), 0x76c7e3, 7);
         this.engine.handleWorldClick(data.wx, data.wy);
         return;
       }
@@ -464,22 +589,25 @@ export class Scene3DRenderer {
           Math.min(COUNTER_ZONE.x + COUNTER_ZONE.w - 15, sim.wx),
         );
         const clampedY = COUNTER_ZONE.y + COUNTER_ZONE.h * 0.5;
+        this.spawn3DBurst(hit.point.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xfff5dc, 5);
         this.engine.handleWorldClick(clampedX, clampedY);
         return;
       }
     }
 
-    // Fallback ground-plane click
+    // Clicked open meadow/patio -> walk our barista avatar smoothly to that spot!
     const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const pt = new THREE.Vector3();
     if (this.raycaster.ray.intersectPlane(groundPlane, pt)) {
-      const sim = world3DToSim(pt.x, pt.z);
-      this.engine.handleWorldClick(sim.wx, sim.wy);
+      const safe = resolveWorldCollision(pt.x, pt.z, 0.58);
+      this.walkDestination = new THREE.Vector3(safe.x, 0.18, safe.z);
+      this.playerRig.walkTargetRing.position.set(safe.x, 0.21, safe.z);
+      this.playerRig.walkTargetRing.visible = true;
+      this.engine.audio.unlock();
     }
   }
 
   public capturePolaroidDataUrl(): string {
-    // Render one fresh frame right before capture
     this.renderer.render(this.scene, this.camera);
 
     const out = document.createElement('canvas');
@@ -514,7 +642,6 @@ export class Scene3DRenderer {
       sy = (this.webglCanvas.height - sh) * 0.5;
     }
 
-    // Composite 3D WebGL frame + 2D crisp overlay badges!
     octx.drawImage(this.webglCanvas, sx, sy, sw, sh, padX, padTop, photoW, photoH);
     octx.drawImage(this.overlayCanvas, sx, sy, sw, sh, padX, padTop, photoW, photoH);
 
@@ -548,12 +675,23 @@ export class Scene3DRenderer {
     this.elapsed += safeDt;
     this.resize();
 
+    // Update playable barista character movement & collision first!
+    this.updatePlayer(safeDt);
+
+    // Camera follow / preset lerp
     if (this.isLerpingCamera) {
       this.camera.position.lerp(this.lerpTargetPos, Math.min(1, safeDt * 5.2));
       this.controls.target.lerp(this.lerpTargetLook, Math.min(1, safeDt * 5.2));
       if (this.camera.position.distanceTo(this.lerpTargetPos) < 0.08) {
         this.isLerpingCamera = false;
       }
+    } else if (this.currentPreset === 'follow') {
+      // Smoothly pan camera & OrbitControls target along with our walking avatar!
+      const desiredTarget = new THREE.Vector3(this.playerPos.x, 1.1, this.playerPos.z);
+      const delta = desiredTarget.clone().sub(this.controls.target);
+      const step = delta.multiplyScalar(Math.min(1, safeDt * 6.5));
+      this.controls.target.add(step);
+      this.camera.position.add(step);
     }
     this.controls.update();
 
@@ -564,9 +702,200 @@ export class Scene3DRenderer {
     this.syncSpecialGuest();
     this.syncCollectibles();
     this.updateWeatherParticles(safeDt);
+    this.updateBurstParticles3D(safeDt);
+    this.updateNearbyPrompt();
 
     this.renderer.render(this.scene, this.camera);
     this.renderOverlay2D();
+  }
+
+  private updatePlayer(dt: number): void {
+    // 1. Determine movement intent from WASD / Arrow keys (camera-relative!)
+    let inputForward = 0;
+    let inputRight = 0;
+    if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) inputForward += 1;
+    if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) inputForward -= 1;
+    if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) inputRight += 1;
+    if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) inputRight -= 1;
+
+    let moveX = 0;
+    let moveZ = 0;
+    const speed = 5.6;
+
+    if (inputForward !== 0 || inputRight !== 0) {
+      const camForward = new THREE.Vector3();
+      this.camera.getWorldDirection(camForward);
+      camForward.y = 0;
+      if (camForward.lengthSq() < 0.001) camForward.set(0, 0, -1);
+      camForward.normalize();
+      const camRight = new THREE.Vector3(-camForward.z, 0, camForward.x);
+
+      const moveVec = camForward
+        .multiplyScalar(inputForward)
+        .add(camRight.multiplyScalar(inputRight));
+      if (moveVec.lengthSq() > 0.001) {
+        moveVec.normalize();
+        moveX = moveVec.x * speed * dt;
+        moveZ = moveVec.z * speed * dt;
+      }
+    } else if (this.walkDestination) {
+      const dx = this.walkDestination.x - this.playerPos.x;
+      const dz = this.walkDestination.z - this.playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.28) {
+        this.walkDestination = null;
+        this.playerRig.walkTargetRing.visible = false;
+      } else {
+        const step = Math.min(dist, speed * dt);
+        moveX = (dx / dist) * step;
+        moveZ = (dz / dist) * step;
+      }
+    }
+
+    const isMoving = Math.hypot(moveX, moveZ) > 0.001;
+    if (isMoving) {
+      const nextSafe = resolveWorldCollision(
+        this.playerPos.x + moveX,
+        this.playerPos.z + moveZ,
+        0.58,
+      );
+      this.playerPos.x = nextSafe.x;
+      this.playerPos.z = nextSafe.z;
+
+      const targetYaw = Math.atan2(moveX, moveZ);
+      this.playerYaw = lerpAngle(this.playerYaw, targetYaw, Math.min(1, dt * 14));
+      this.playerWalkPhase += dt * 11.5;
+    } else {
+      // Smoothly return limbs to relaxed idle pose
+      this.playerWalkPhase = 0;
+    }
+
+    if (this.playerHop > 0) {
+      this.playerHop = Math.max(0, this.playerHop - dt * 3.8);
+    }
+
+    // Apply articulated animation to PlayerAvatarRig!
+    const hopY = Math.sin(this.playerHop * Math.PI) * 0.45;
+    const stride = isMoving ? Math.sin(this.playerWalkPhase) : 0;
+    const walkBob = isMoving ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.12 : Math.sin(this.elapsed * 2.4) * 0.025;
+
+    // Slight elevation when stepping on patio stone slab
+    const onPatio =
+      this.playerPos.x > -4.8 &&
+      this.playerPos.x < 9.4 &&
+      this.playerPos.z > -2.8 &&
+      this.playerPos.z < 5.3;
+    const groundY = onPatio ? 0.18 : 0.02;
+
+    this.playerRig.group.position.set(this.playerPos.x, groundY + hopY + walkBob, this.playerPos.z);
+    this.playerRig.bodyPivot.rotation.y = this.playerYaw;
+    this.playerRig.leftLeg.rotation.x = stride * 0.65;
+    this.playerRig.rightLeg.rotation.x = -stride * 0.65;
+    this.playerRig.leftArm.rotation.x = -stride * 0.55;
+    this.playerRig.rightArm.rotation.x = stride * 0.55;
+    this.playerRig.headGroup.rotation.z = isMoving ? Math.sin(this.playerWalkPhase) * 0.05 : 0;
+
+    if (this.playerRig.walkTargetRing.visible) {
+      const pulse = 0.85 + Math.sin(this.elapsed * 7) * 0.2;
+      this.playerRig.walkTargetRing.scale.setScalar(pulse);
+    }
+  }
+
+  private updateNearbyPrompt(): void {
+    let best: { dist: number; prompt: NearbyPrompt } | null = null;
+    const consider = (dist: number, label: string, action: () => void) => {
+      if (dist <= 3.6 && (!best || dist < best.dist)) {
+        best = { dist, prompt: { label, action } };
+      }
+    };
+
+    // 1. Special VIP guest
+    if (this.engine.specialGuest && this.engine.specialGuest.state === 'waiting') {
+      const g = this.engine.specialGuest;
+      const gp = simTo3D(g.x, g.y, 0);
+      const d = Math.hypot(this.playerPos.x - gp.x, this.playerPos.z - gp.z);
+      const def = SPECIAL_GUESTS[g.id];
+      consider(d - 0.6, `接待 ${def.name} ${def.icon}`, () => {
+        this.facePlayerToward(gp.x, gp.z);
+        this.spawn3DBurst(new THREE.Vector3(gp.x, 1.4, gp.z), 0xffe07d, 10);
+        this.engine.handleWorldClick(g.x, g.y - 20);
+      });
+    }
+
+    // 2. Cats
+    for (const cat of this.engine.cats) {
+      const cp = this.catVisualPos.get(cat.id);
+      if (!cp) continue;
+      const d = Math.hypot(this.playerPos.x - cp.x, this.playerPos.z - cp.z);
+      const name = this.engine.getCatDisplayName(cat.id);
+      consider(d, `摸摸${name} 💖`, () => {
+        this.facePlayerToward(cp.x, cp.z);
+        this.spawn3DBurst(new THREE.Vector3(cp.x, 1.2, cp.z), 0xf27d87, 7);
+        this.engine.petCatById(cat.id);
+      });
+    }
+
+    // 3. Waiting visitors
+    for (const v of this.engine.visitors) {
+      if (v.state !== 'waiting') continue;
+      const vp = simTo3D(v.x, v.y, 0);
+      const d = Math.hypot(this.playerPos.x - vp.x, this.playerPos.z - vp.z);
+      consider(d, `招待 ${v.name} ☕`, () => {
+        this.facePlayerToward(vp.x, vp.z);
+        this.spawn3DBurst(new THREE.Vector3(vp.x, 1.4, vp.z), 0xf5c969, 7);
+        this.engine.handleWorldClick(v.x, v.y - 24);
+      });
+    }
+
+    // 4. Unlocked garden plots
+    for (let i = 0; i < this.engine.state.plots.length; i++) {
+      const plot = this.engine.state.plots[i];
+      if (!plot.unlocked) continue;
+      const def = PLOT_POSITIONS[i];
+      const pp = simTo3D(def.x, def.y, 0);
+      const d = Math.hypot(this.playerPos.x - pp.x, this.playerPos.z - pp.z);
+      consider(d - 0.35, plot.progress >= 1 ? `采摘 ${def.label} ✨` : `给 ${def.label} 浇水 💧`, () => {
+        this.facePlayerToward(pp.x, pp.z);
+        this.spawn3DBurst(new THREE.Vector3(pp.x, 1.1, pp.z), plot.progress >= 1 ? 0x92d478 : 0x76c7e3, 7);
+        this.engine.handleWorldClick(def.x, def.y);
+      });
+    }
+
+    // 5. Café counter
+    const counterFront = simTo3D(692, 415, 0);
+    const dxC = Math.max(0, Math.abs(this.playerPos.x - counterFront.x) - 5.2);
+    const dzC = Math.abs(this.playerPos.z - counterFront.z);
+    const dCounter = Math.hypot(dxC, dzC);
+    consider(dCounter, `吧台手冲咖啡 ☕`, () => {
+      this.facePlayerToward(this.playerPos.x, counterFront.z - 2);
+      this.spawn3DBurst(new THREE.Vector3(this.playerPos.x, 2.0, counterFront.z - 0.6), 0xfff5dc, 5);
+      this.engine.handleWorldClick(COUNTER_ZONE.x + COUNTER_ZONE.w * 0.5, COUNTER_ZONE.y + 50);
+    });
+
+    const nextPrompt: NearbyPrompt | null = best ? (best as { dist: number; prompt: NearbyPrompt }).prompt : null;
+    this.currentNearbyPrompt = nextPrompt;
+    const nextLabel = nextPrompt?.label ?? '';
+    if (nextLabel !== this.lastPromptLabel) {
+      this.lastPromptLabel = nextLabel;
+      this.onPromptChange?.(nextPrompt);
+    }
+  }
+
+  private updateBurstParticles3D(dt: number): void {
+    for (let i = this.burstParticles3D.length - 1; i >= 0; i--) {
+      const p = this.burstParticles3D[i];
+      p.life += dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.vy -= 5.4 * dt;
+      const s = Math.max(0.01, 1 - p.life / p.maxLife);
+      p.mesh.scale.setScalar(s);
+      if (p.life >= p.maxLife) {
+        this.scene.remove(p.mesh);
+        this.burstParticles3D.splice(i, 1);
+      }
+    }
   }
 
   private syncAtmosphere(dt: number): void {
@@ -582,7 +911,7 @@ export class Scene3DRenderer {
     if (weather === 'rainy') {
       this.curBgColor.lerp(new THREE.Color(0x6d8294), lerpSpeed * 0.45);
     } else if (weather === 'snowy') {
-      this.curGroundColor.lerp(new THREE.Color(0xc2d5c4), lerpSpeed * 0.35);
+      this.curGroundColor.lerp(new THREE.Color(0xe6f2f5), lerpSpeed * 0.4);
     }
 
     (this.scene.background as THREE.Color).copy(this.curBgColor);
@@ -606,7 +935,6 @@ export class Scene3DRenderer {
 
     this.starMat.opacity += (target.starOpacity - this.starMat.opacity) * lerpSpeed;
 
-    // Warm lights intensify smoothly at sunset & night
     this.cafeRig.porchLight.intensity = target.warmLights;
     this.cafeRig.windowMat.emissiveIntensity = target.windowGlow;
     for (const pl of this.decorRig.lanternLights) {
@@ -615,9 +943,11 @@ export class Scene3DRenderer {
     for (const bm of this.decorRig.lanternBulbMats) {
       bm.emissiveIntensity = 0.45 + target.warmLights * 0.45;
     }
+    for (const lm of this.decorRig.pathwayLanternMats) {
+      lm.emissiveIntensity = 0.35 + target.warmLights * 0.45;
+    }
     this.decorRig.fountainLight.intensity = 0.7 + target.warmLights * 0.6;
 
-    // Drift 3D clouds gently
     this.cloudsGroup.children.forEach((c, idx) => {
       c.position.x += dt * (0.45 + (idx % 3) * 0.14);
       if (c.position.x > 26) c.position.x = -26;
@@ -625,7 +955,6 @@ export class Scene3DRenderer {
   }
 
   private syncUpgradesAndPlots(dt: number): void {
-    // Café counter equipment visibility
     const hasEsp = this.engine.hasUpgrade('craft_espresso');
     this.cafeRig.pourOverGroup.visible = !hasEsp;
     this.cafeRig.espressoGroup.visible = hasEsp;
@@ -637,14 +966,12 @@ export class Scene3DRenderer {
       this.cafeRig.vinylDisc.rotation.y += dt * 3.2;
     }
 
-    // Counter elastic bounce on click
     const cb = Math.sin(this.engine.counterBounce * Math.PI);
     this.cafeRig.counterGroup.scale.set(1 + cb * 0.04, 1 + cb * 0.11, 1 + cb * 0.04);
 
-    // Snow cap on roof in snowy weather
-    this.cafeRig.snowRoofMesh.visible = this.engine.getWeather() === 'snowy';
+    // Properly pitched 3D snow roof blankets!
+    this.cafeRig.snowRoofGroup.visible = this.engine.getWeather() === 'snowy';
 
-    // Courtyard landmarks
     const hasSakura = this.engine.hasUpgrade('decor_sakura');
     this.decorRig.sakuraGroup.visible = hasSakura;
     this.decorRig.saplingGroup.visible = !hasSakura;
@@ -662,7 +989,6 @@ export class Scene3DRenderer {
 
     this.decorRig.lanternGroup.visible = this.engine.hasUpgrade('decor_lanterns');
 
-    // Garden glass greenhouse & 4 plots
     this.gardenRig.greenhouseGroup.visible = this.engine.hasUpgrade('garden_greenhouse');
     for (let i = 0; i < this.gardenRig.plots.length; i++) {
       const rig = this.gardenRig.plots[i];
@@ -697,27 +1023,26 @@ export class Scene3DRenderer {
         this.scene.add(rig.group);
       }
 
-      // Keep cats clearly in front of the solid 3D counter front edge (wy >= 445 when in cabin X span)
-      const safeWy = cat.x > 460 && cat.x < 920 && cat.y < 445 ? 448 : cat.y;
-      const pos = simTo3D(cat.x, safeWy, 0.2);
+      // Resolve 3D world collisions so cats NEVER clip through counter, tables, plots, or fountain!
+      const raw = simTo3D(cat.x, cat.y, 0);
+      const safe = resolveWorldCollision(raw.x, raw.z, 0.62);
+      this.catVisualPos.set(cat.id, safe);
+
+      const onPatio = safe.x > -4.8 && safe.x < 9.4 && safe.z > -2.8 && safe.z < 5.3;
+      const baseY = onPatio ? 0.2 : 0.04;
       const walkBob =
         cat.state === 'walk'
-          ? Math.abs(Math.sin(cat.walkPhase)) * 0.22
-          : Math.sin(this.elapsed * 2.5 + cat.x) * 0.04;
-      rig.group.position.set(pos.x, pos.y + cat.bounceY * 0.06 + walkBob, pos.z);
+          ? Math.abs(Math.sin(cat.walkPhase)) * 0.2
+          : Math.sin(this.elapsed * 2.5 + cat.x) * 0.035;
+      rig.group.position.set(safe.x, baseY + cat.bounceY * 0.06 + walkBob, safe.z);
 
-      // Face movement direction cleanly in 3D!
       const targetAngle = cat.facing >= 0 ? 0 : Math.PI;
-      rig.bodyPivot.rotation.y += (targetAngle - rig.bodyPivot.rotation.y) * 0.15;
+      rig.bodyPivot.rotation.y = lerpAngle(rig.bodyPivot.rotation.y, targetAngle, 0.16);
 
-      // Squash & stretch
       const sq = Math.sin(cat.squash * Math.PI);
       rig.bodyPivot.scale.set(1 + sq * 0.24, 1 - sq * 0.18, 1 + sq * 0.24);
-
-      // Wagging 3D tail
       rig.tailPivot.rotation.y = Math.sin(this.elapsed * (cat.state === 'happy' ? 13 : 4)) * 0.48;
 
-      // Sync equipped 3D head accessory!
       const acc = this.engine.state.catAccessories[cat.id] ?? 'none';
       if (rig.currentAcc !== acc) {
         rig.accessoryMount.clear();
@@ -732,6 +1057,7 @@ export class Scene3DRenderer {
       if (!activeIds.has(id)) {
         this.scene.remove(rig.group);
         this.catRigs.delete(id);
+        this.catVisualPos.delete(id);
       }
     }
   }
@@ -747,12 +1073,20 @@ export class Scene3DRenderer {
         this.scene.add(rig.group);
       }
 
-      const pos = simTo3D(v.x, v.y, 0.18);
-      const walkBob =
-        v.state === 'entering' || v.state === 'leaving'
-          ? Math.abs(Math.sin(v.walkPhase)) * 0.24
-          : Math.sin(this.elapsed * 2 + v.uid) * 0.03;
-      rig.group.position.set(pos.x, pos.y + walkBob, pos.z);
+      const raw = simTo3D(v.x, v.y, 0);
+      const isSeated = v.state === 'waiting' || v.state === 'drinking';
+      const posXZ = isSeated ? { x: raw.x, z: raw.z } : resolveWorldCollision(raw.x, raw.z, 0.55);
+
+      const baseY = isSeated ? 0.34 : 0.18;
+      const walkBob = !isSeated
+        ? Math.abs(Math.sin(v.walkPhase)) * 0.22
+        : Math.sin(this.elapsed * 2 + v.uid) * 0.025;
+      rig.group.position.set(posXZ.x, baseY + walkBob, posXZ.z);
+
+      // Face table (+Z) cleanly when seated
+      if (isSeated) {
+        rig.bodyPivot.rotation.y = lerpAngle(rig.bodyPivot.rotation.y, 0, 0.2);
+      }
 
       const sq = Math.sin(v.squash * Math.PI);
       rig.bodyPivot.scale.set(1 + sq * 0.22, 1 - sq * 0.16, 1 + sq * 0.22);
@@ -783,12 +1117,13 @@ export class Scene3DRenderer {
       this.scene.add(this.specialGuestRig.group);
     }
 
-    const pos = simTo3D(g.x, g.y, 0.15);
+    const raw = simTo3D(g.x, g.y, 0);
+    const safe = resolveWorldCollision(raw.x, raw.z, 0.65);
     const bob =
       g.state !== 'waiting'
-        ? Math.abs(Math.sin(g.walkPhase)) * 0.28
+        ? Math.abs(Math.sin(g.walkPhase)) * 0.26
         : Math.sin(this.elapsed * 3) * 0.08;
-    this.specialGuestRig.group.position.set(pos.x, pos.y + g.bounceY * 0.06 + bob, pos.z);
+    this.specialGuestRig.group.position.set(safe.x, 0.08 + g.bounceY * 0.06 + bob, safe.z);
     const pulse = 1 + Math.sin(this.elapsed * 4.5) * 0.12;
     this.specialGuestRig.auraRing.scale.set(pulse, pulse, 1);
   }
@@ -932,17 +1267,18 @@ export class Scene3DRenderer {
         ctx.fillStyle = 'rgba(30, 22, 16, 0.45)';
         this.roundRect(ctx, -28, -3, 56, 6, 3);
         ctx.fill();
-        ctx.fillStyle = p.waterBoost > 0 || this.engine.getWeather() === 'rainy' ? '#74c6e3' : '#96d178';
+        ctx.fillStyle =
+          p.waterBoost > 0 || this.engine.getWeather() === 'rainy' ? '#74c6e3' : '#96d178';
         this.roundRect(ctx, -28, -3, 56 * p.progress, 6, 3);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // 2. Waiting visitor drink order bubbles with progress ring
+    // 2. Waiting visitor drink order bubbles
     for (const v of this.engine.visitors) {
       if (v.state !== 'waiting') continue;
-      const pt = this.projectToScreen(simTo3D(v.x, v.y, 2.55));
+      const pt = this.projectToScreen(simTo3D(v.x, v.y, 2.7));
       if (!pt.visible) continue;
       const recipe = getRecipeById(v.orderRecipeId);
       const pulse = Math.sin(this.elapsed * 5) * 2.5;
@@ -970,8 +1306,9 @@ export class Scene3DRenderer {
 
     // 3. Cat speech bubbles, hover pills & sleeping Zzz
     for (const cat of this.engine.cats) {
-      const safeWy = cat.x > 460 && cat.x < 920 && cat.y < 445 ? 448 : cat.y;
-      const pt = this.projectToScreen(simTo3D(cat.x, safeWy, 2.25 + cat.bounceY * 0.05));
+      const cp = this.catVisualPos.get(cat.id);
+      if (!cp) continue;
+      const pt = this.projectToScreen(new THREE.Vector3(cp.x, 2.25 + cat.bounceY * 0.05, cp.z));
       if (!pt.visible) continue;
 
       ctx.save();
@@ -1014,7 +1351,9 @@ export class Scene3DRenderer {
     if (this.engine.specialGuest && this.engine.specialGuest.state === 'waiting') {
       const g = this.engine.specialGuest;
       const def = SPECIAL_GUESTS[g.id];
-      const pt = this.projectToScreen(simTo3D(g.x, g.y, 3.1));
+      const raw = simTo3D(g.x, g.y, 0);
+      const safe = resolveWorldCollision(raw.x, raw.z, 0.65);
+      const pt = this.projectToScreen(new THREE.Vector3(safe.x, 3.1, safe.z));
       if (pt.visible) {
         const pulse = Math.sin(this.elapsed * 5.5) * 3;
         ctx.save();

@@ -87,20 +87,30 @@
         <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
         <button
+          id="btn-nearby-action"
+          type="button"
+          class="nearby-action-fab"
+          hidden
+          title="按 E 或空格键也可快捷互动"
+        >
+          <kbd>E</kbd>
+          <span id="nearby-action-label">吧台手冲咖啡 ☕</span>
+        </button>
+
+        <button
           id="btn-camera-preset"
           type="button"
           class="camera-fab"
           title="点击切换 3D 镜头视角（也可鼠标拖拽旋转、滚轮缩放）"
         >
           <span>🎥</span>
-          <span id="camera-preset-label">3D 全景</span>
+          <span id="camera-preset-label">跟随小人</span>
         </button>
 
         <footer class="stage-hint-bar">
+          <span>🚶 WASD / 点空地行走</span>
+          <span>⌨️ E / 空格互动</span>
           <span>🖱️ 拖拽旋转 · 滚轮缩放</span>
-          <span>☕ 点吧台手冲</span>
-          <span>🌱 点花圃浇水/采摘</span>
-          <span>🐾 点猫咪撸猫</span>
         </footer>
       </main>
 
