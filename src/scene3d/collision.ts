@@ -188,6 +188,10 @@ export function getWorldObstacles(): {
   // Telescope stand inside gazebo edge
   circles.push({ x: gx - 1.1, z: gz - 1.1, r: 0.45 });
 
+  // 13b. v6.0 Stream Waterwheel stone pier & Crossroads Signpost
+  circles.push({ x: 15.1, z: -14.2, r: 1.05 });
+  circles.push({ x: 2.35, z: 7.45, r: 0.42 });
+
   // 14. Accent landmark trees inside the valley
   const innerTreeTrunks: Array<[number, number, number]> = [
     [-25.5, -12.0, 0.85],

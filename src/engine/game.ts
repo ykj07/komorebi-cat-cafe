@@ -66,12 +66,28 @@ const VISITOR_SPECIES: VisitorSpecies[] = ['shiba', 'fox', 'bunny', 'bear', 'owl
 const WEATHER_CYCLE: WeatherType[] = ['sunny', 'rainy', 'blossom', 'snowy'];
 const SPECIAL_GUEST_IDS: SpecialGuestId[] = ['owl_poet', 'deer_postman', 'raccoon_critic'];
 
+export type ValleyLandmarkId = 'koi' | 'campfire' | 'well' | 'telescope' | 'picnic';
+
 export interface ToastMessage {
   id: number;
   icon: string;
   title: string;
   detail: string;
 }
+
+const TELESCOPE_POEMS_DAY = [
+  '「远山松浪起，白桦映晴空，风里都是烘焙咖啡豆的香气。」',
+  '「一尾红白锦鲤穿过荷叶影，把午后的阳光摇碎成了金箔。」',
+  '「云朵像刚打发好的奶泡，慢悠悠飘过日光小筑的红瓦屋顶。」',
+  '「山泉从青苔石间跌落，连林间的蝴蝶都在赶赴今天的下午茶。」',
+];
+
+const TELESCOPE_POEMS_NIGHT = [
+  '「银河低垂在八角凉亭之上，木桥灯笼与星光在池面连成双星。」',
+  '「猫头鹰诗人正掠过树梢，林间萤火为晚归的旅人点亮石径。」',
+  '「暖炉与篝火把星夜烘得微甜，愿每一颗路过的星都落进咖啡杯里。」',
+  '「听见松林深处的风铃了吗？那是山谷寄给店长的一封晚安信。」',
+];
 
 export class GameEngine {
   public state: GameSaveState;
@@ -89,6 +105,13 @@ export class GameEngine {
   public photoFlash = 0;
   public offlineReport: OfflineRewardReport | null = null;
   public pendingToasts: ToastMessage[] = [];
+  public landmarkCooldowns: Record<ValleyLandmarkId, number> = {
+    koi: 0,
+    campfire: 0,
+    well: 0,
+    telescope: 0,
+    picnic: 0,
+  };
 
   private nextUid = 1;
   private visitorSpawnTimer = 1.6;
@@ -613,6 +636,95 @@ export class GameEngine {
     }
   }
 
+  public getLandmarkCooldown(id: ValleyLandmarkId): number {
+    return this.landmarkCooldowns[id];
+  }
+
+  /** Interactive v6.0 valley landmark activities with generous cozy rewards & soft cooldowns */
+  public interactValleyLandmark(id: ValleyLandmarkId): boolean {
+    this.audio.unlock();
+    const rem = this.landmarkCooldowns[id];
+    if (rem > 0.1) {
+      this.pushToast('⏳', '稍作歇息一下', `还需 ${Math.ceil(rem)} 秒即可再次互动`);
+      return false;
+    }
+
+    const cps = Math.max(1.5, this.getEstimatedCoinsPerSecond());
+
+    if (id === 'well') {
+      this.landmarkCooldowns.well = 10;
+      let watered = 0;
+      for (let i = 0; i < this.state.plots.length; i++) {
+        const plot = this.state.plots[i];
+        if (!plot.unlocked) continue;
+        watered += 1;
+        plot.squash = 0.3;
+        plot.waterBoost = 8;
+        plot.progress = Math.min(1, plot.progress + 0.36);
+        const pos = PLOT_POSITIONS[i];
+        this.spawnBurst(pos.x, pos.y - 12, 'water', 8, '#6bb7d6');
+      }
+      this.addHearts(2);
+      this.addCozyMeter(9);
+      this.audio.playWater();
+      this.pushToast('🪣', '打起清冽山泉！', `已同步灌溉 ${watered} 块花圃加速生长，获 +2 💖`);
+    } else if (id === 'koi') {
+      this.landmarkCooldowns.koi = 9;
+      const coins = Math.max(10, Math.round(cps * 6));
+      this.addCoins(coins);
+      this.addHearts(2);
+      this.addCozyMeter(11);
+      this.audio.playSparkle();
+      this.pushToast('🐟', '荷塘锦鲤跃波抢食', `锦鲤绕着莲叶欢快转圈：+${coins} 🪙 · +2 💖`);
+    } else if (id === 'campfire') {
+      this.landmarkCooldowns.campfire = 11;
+      const phase = this.getTimePhase();
+      const nightBonus = phase === 'night' || phase === 'sunset' ? 1 : 0;
+      const coins = Math.max(12, Math.round(cps * 7));
+      const hearts = 2 + nightBonus;
+      this.addCoins(coins);
+      this.addHearts(hearts);
+      this.addCozyMeter(15);
+      this.audio.playSparkle();
+      this.pushToast(
+        '🔥',
+        nightBonus ? '星夜篝火烤棉花糖 ✨' : '林间篝火添柴烤棉花糖',
+        `暖意融融，暖心槽大幅提升！+${coins} 🪙 · +${hearts} 💖`,
+      );
+    } else if (id === 'telescope') {
+      this.landmarkCooldowns.telescope = 12;
+      const phase = this.getTimePhase();
+      const pool =
+        phase === 'night' || phase === 'sunset' ? TELESCOPE_POEMS_NIGHT : TELESCOPE_POEMS_DAY;
+      const poem = pool[Math.floor(Math.random() * pool.length)];
+      const coins = Math.max(15, Math.round(cps * 8));
+      this.addCoins(coins);
+      this.addHearts(3);
+      this.addCozyMeter(12);
+      this.audio.playSpecialGuest();
+      this.pushToast('🔭', `观星亭风物诗签（+${coins}🪙 +3💖）`, poem);
+    } else if (id === 'picnic') {
+      this.landmarkCooldowns.picnic = 10;
+      const coins = Math.max(10, Math.round(cps * 6));
+      this.addCoins(coins);
+      this.addHearts(2);
+      this.addCozyMeter(13);
+      for (const cat of this.cats) {
+        cat.state = 'happy';
+        cat.stateTimer = 2.6;
+        cat.bounceY = 14;
+        cat.squash = 0.28;
+        cat.speechText = '野餐草莓塔好香喵～ 🍓';
+        cat.speechTimer = 3.0;
+      }
+      this.audio.playPurr();
+      this.pushToast('🧺', '草坪野餐下午茶', `全店猫咪都被香气吸引过来啦！+${coins} 🪙 · +2 💖`);
+    }
+
+    this.notify();
+    return true;
+  }
+
   public handleWorldClick(wx: number, wy: number): void {
     this.audio.unlock();
 
@@ -968,6 +1080,11 @@ export class GameEngine {
     }
     if (this.photoFlash > 0) {
       this.photoFlash = Math.max(0, this.photoFlash - safeDt * 2.8);
+    }
+    for (const key of ['koi', 'campfire', 'well', 'telescope', 'picnic'] as const) {
+      if (this.landmarkCooldowns[key] > 0) {
+        this.landmarkCooldowns[key] = Math.max(0, this.landmarkCooldowns[key] - safeDt);
+      }
     }
 
     // 4. Visual elastic bounce decays

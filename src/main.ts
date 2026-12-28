@@ -91,6 +91,8 @@ function bootstrap(): void {
     if (fpvBtn) fpvBtn.hidden = true;
     if (nearbyBtn) nearbyBtn.hidden = true;
     if (joyBase) joyBase.hidden = true;
+    const mmWrap = document.getElementById('valley-minimap');
+    if (mmWrap) mmWrap.hidden = true;
     if (overlay) overlay.hidden = true;
   }
 

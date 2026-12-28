@@ -6,9 +6,10 @@ import {
   COUNTER_ZONE,
   GameEngine,
   PLOT_POSITIONS,
+  type ValleyLandmarkId,
 } from '../engine/game.ts';
 import type { TimePhase } from '../types.ts';
-import { getGroundHeight, resolveWorldCollision } from './collision.ts';
+import { getGroundHeight, MAX_ISLAND_RADIUS, resolveWorldCollision } from './collision.ts';
 import { simTo3D, world3DToSim } from './coords.ts';
 import {
   buildAccessoryMesh,
@@ -28,6 +29,11 @@ import {
   type SpecialGuestMeshRig,
   type VisitorMeshRig,
 } from './models.ts';
+import {
+  buildValleyLivingProps,
+  VALLEY_LANDMARKS,
+  type ValleyLivingPropsRig,
+} from './valleyLivingProps.ts';
 import { buildWorldExpansion, type WorldExpansionRig } from './worldExpansion.ts';
 
 export type CameraPreset = 'follow' | 'overview' | 'pond' | 'cafe' | 'garden';
@@ -168,6 +174,9 @@ export class Scene3DRenderer {
   private gardenRig: GardenRig;
   private decorRig: CourtyardDecorRig;
   private worldExpansion: WorldExpansionRig;
+  private livingProps: ValleyLivingPropsRig;
+  private minimapCanvas: HTMLCanvasElement | null = null;
+  private minimapCtx: CanvasRenderingContext2D | null = null;
 
   // Playable 3D Barista Avatar
   private playerRig: PlayerAvatarRig;
@@ -339,6 +348,36 @@ export class Scene3DRenderer {
     this.worldExpansion = buildWorldExpansion();
     this.scene.add(this.worldExpansion.group);
 
+    // v6.0 Living Valley Props: Waterwheel, Moored Rowboat, Signpost, Butterflies, Fireflies & Landmark Hitboxes!
+    this.livingProps = buildValleyLivingProps();
+    this.scene.add(this.livingProps.group);
+
+    // Bind Cozy Valley Minimap canvas + click-to-walk navigation
+    const mm = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
+    if (mm) {
+      this.minimapCanvas = mm;
+      this.minimapCtx = mm.getContext('2d');
+      mm.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      });
+      mm.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const rect = mm.getBoundingClientRect();
+        const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+        const mapSpan = MAX_ISLAND_RADIUS + 3.5;
+        const wx = nx * mapSpan;
+        const wz = ny * mapSpan;
+        const safe = resolveWorldCollision(wx, wz, 0.58);
+        const gy = getGroundHeight(safe.x, safe.z);
+        this.walkDestination = new THREE.Vector3(safe.x, gy, safe.z);
+        this.playerRig.walkTargetRing.position.set(safe.x, gy + 0.05, safe.z);
+        this.playerRig.walkTargetRing.visible = true;
+        this.engine.audio.unlock();
+        this.engine.audio.playSparkle();
+      });
+    }
+
     // Playable 3D Barista Avatar!
     this.playerRig = buildPlayerAvatar();
     const startSafe = resolveWorldCollision(this.playerPos.x, this.playerPos.z, 0.58);
@@ -505,7 +544,7 @@ export class Scene3DRenderer {
   }
 
   private getInteractiveTargets(): THREE.Object3D[] {
-    const list: THREE.Object3D[] = [this.cafeRig.hitBox];
+    const list: THREE.Object3D[] = [this.cafeRig.hitBox, ...this.livingProps.hitBoxes];
     if (this.specialGuestRig) list.push(this.specialGuestRig.hitBox);
     for (const c of this.collectibleMeshes.values()) list.push(c.mesh);
     for (const cat of this.catRigs.values()) list.push(cat.hitBox);
@@ -646,6 +685,7 @@ export class Scene3DRenderer {
       const data = hit.object.userData as {
         kind?: string;
         id?: string;
+        landmarkId?: ValleyLandmarkId;
         uid?: number;
         wx?: number;
         wy?: number;
@@ -653,6 +693,15 @@ export class Scene3DRenderer {
 
       this.facePlayerToward(hit.point.x, hit.point.z);
       this.playerHop = 0.8;
+
+      if (data.kind === 'landmark' && data.landmarkId) {
+        const def = VALLEY_LANDMARKS.find((l) => l.id === data.landmarkId);
+        if (def && this.engine.interactValleyLandmark(def.id)) {
+          this.livingProps.triggerReaction(def.id);
+          this.spawn3DBurst(new THREE.Vector3(def.x, 1.8, def.z), def.burstColor, 12);
+        }
+        return;
+      }
 
       if (data.kind === 'specialGuest' && this.engine.specialGuest) {
         this.spawn3DBurst(hit.point.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xffe07d, 10);
@@ -834,6 +883,7 @@ export class Scene3DRenderer {
     }
 
     this.syncAtmosphere(safeDt);
+    this.livingProps.update(this.elapsed, safeDt, this.engine.getTimePhase());
     this.syncUpgradesAndPlots(safeDt);
     this.syncCats();
     this.syncVisitors();
@@ -845,6 +895,7 @@ export class Scene3DRenderer {
 
     this.renderer.render(this.scene, this.camera);
     this.renderOverlay2D();
+    this.renderMinimap();
   }
 
   private updatePlayer(dt: number): void {
@@ -1021,6 +1072,23 @@ export class Scene3DRenderer {
       this.spawn3DBurst(new THREE.Vector3(this.playerPos.x, 2.0, counterFront.z - 0.6), 0xfff5dc, 5);
       this.engine.handleWorldClick(COUNTER_ZONE.x + COUNTER_ZONE.w * 0.5, COUNTER_ZONE.y + 50);
     });
+
+    // 6. v6.0 Interactive Valley Landmarks (Well, Koi Pond, Campfire, Telescope Gazebo, Picnic)
+    for (const lm of VALLEY_LANDMARKS) {
+      const d = Math.hypot(this.playerPos.x - lm.interactX, this.playerPos.z - lm.interactZ);
+      if (d <= lm.interactRadius) {
+        const cd = this.engine.getLandmarkCooldown(lm.id);
+        const label = cd > 0.5 ? `${lm.shortName}歇息中 (${Math.ceil(cd)}s) ${lm.icon}` : lm.promptLabel;
+        // Scale distance slightly so landmark triggers cleanly within its generous radius
+        consider(Math.min(3.4, d * 0.78), label, () => {
+          this.facePlayerToward(lm.x, lm.z);
+          if (this.engine.interactValleyLandmark(lm.id)) {
+            this.livingProps.triggerReaction(lm.id);
+            this.spawn3DBurst(new THREE.Vector3(lm.x, 1.8, lm.z), lm.burstColor, 12);
+          }
+        });
+      }
+    }
 
     const nextPrompt: NearbyPrompt | null = best ? (best as { dist: number; prompt: NearbyPrompt }).prompt : null;
     this.currentNearbyPrompt = nextPrompt;
@@ -1565,6 +1633,34 @@ export class Scene3DRenderer {
       ctx.restore();
     }
 
+    // 5b. Subtle glowing discovery badges above ready v6.0 valley landmarks when within 22 units
+    for (const lm of VALLEY_LANDMARKS) {
+      if (this.engine.getLandmarkCooldown(lm.id) > 0.2) continue;
+      const dist = Math.hypot(this.playerPos.x - lm.x, this.playerPos.z - lm.z);
+      if (dist > 22) continue;
+      const pt = this.projectToScreen(new THREE.Vector3(lm.x, lm.id === 'telescope' ? 3.2 : 2.55, lm.z));
+      if (!pt.visible) continue;
+
+      const bob = Math.sin(this.elapsed * 3.2 + lm.x) * 3;
+      const alpha = Math.max(0.25, Math.min(0.95, (22 - dist) / 8));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(pt.x, pt.y + bob * dpr);
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = 'rgba(255, 250, 236, 0.92)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d98842';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lm.icon, 0, 1);
+      ctx.restore();
+    }
+
     // 6. Subtle cozy center gaze dot in First-Person View
     if (this.isFirstPerson) {
       const cx = this.overlayCanvas.width * 0.5;
@@ -1592,6 +1688,128 @@ export class Scene3DRenderer {
       ctx.fillStyle = `rgba(255, 252, 245, ${this.engine.photoFlash * 0.78})`;
       ctx.fillRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
     }
+  }
+
+  private renderMinimap(): void {
+    const canvas = this.minimapCanvas;
+    const ctx = this.minimapCtx;
+    if (!canvas || !ctx) return;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const mapSpan = MAX_ISLAND_RADIUS + 3.5;
+    const toX = (wx: number) => cx + (wx / mapSpan) * (W * 0.47);
+    const toY = (wz: number) => cy + (wz / mapSpan) * (H * 0.47);
+    const scaleR = (wr: number) => (wr / mapSpan) * (W * 0.47);
+
+    ctx.clearRect(0, 0, W, H);
+
+    // 1. Sunlit meadow base disc
+    ctx.fillStyle = '#97c27c';
+    ctx.beginPath();
+    ctx.arc(cx, cy, W * 0.49, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft forest border ring
+    ctx.strokeStyle = '#5e8f58';
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.arc(cx, cy, W * 0.47, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 2. Eastern stream & lotus pond
+    ctx.fillStyle = '#6ec2d8';
+    ctx.fillRect(toX(16.4), toY(-26), scaleR(5.0), scaleR(66));
+    ctx.beginPath();
+    ctx.arc(toX(19.6), toY(6.4), scaleR(4.9), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Walkable arched wooden bridge
+    ctx.fillStyle = '#9c643b';
+    ctx.fillRect(toX(14.8), toY(-3.5), scaleR(8.2), scaleR(2.7));
+
+    // 3. Stone patio & terracotta café cabin
+    ctx.fillStyle = '#e5d8bf';
+    ctx.fillRect(toX(-4.9), toY(-2.9), scaleR(14.2), scaleR(8.2));
+    ctx.fillStyle = '#b9593e';
+    ctx.fillRect(toX(-3.6), toY(-8.6), scaleR(11.4), scaleR(4.6));
+
+    // Garden plots
+    ctx.fillStyle = '#6d503a';
+    for (const p of PLOT_POSITIONS) {
+      const pp = simTo3D(p.x, p.y, 0);
+      ctx.fillRect(toX(pp.x - 1.7), toY(pp.z - 1.2), scaleR(3.4), scaleR(2.4));
+    }
+
+    // Northern gazebo dot
+    ctx.fillStyle = '#b85c42';
+    ctx.beginPath();
+    ctx.arc(toX(-8.5), toY(-17.5), scaleR(3.4), 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4. Interactive Valley Landmarks (golden pulse when ready!)
+    const pulse = 0.7 + Math.sin(this.elapsed * 4.5) * 0.3;
+    for (const lm of VALLEY_LANDMARKS) {
+      const lx = toX(lm.x);
+      const ly = toY(lm.z);
+      const ready = this.engine.getLandmarkCooldown(lm.id) <= 0.2;
+      if (ready) {
+        ctx.fillStyle = `rgba(255, 224, 112, ${0.42 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = ready ? '#f2a93b' : '#b7ab9a';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff9ec';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    // 5. Cats (warm peach dots)
+    for (const [, cp] of this.catVisualPos) {
+      ctx.fillStyle = '#f2785c';
+      ctx.beginPath();
+      ctx.arc(toX(cp.x), toY(cp.z), 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fffaf0';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+
+    // 6. Active walk-to destination ring if moving to a minimap click
+    if (this.walkDestination) {
+      ctx.strokeStyle = '#fff2a6';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(toX(this.walkDestination.x), toY(this.walkDestination.z), 6.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 7. Playable Barista Arrow Indicator (faces exact yaw!)
+    const px = toX(this.playerPos.x);
+    const py = toY(this.playerPos.z);
+    const heading = this.isFirstPerson ? this.fpvYaw : this.playerYaw;
+    ctx.save();
+    ctx.translate(px, py);
+    // In 3D: +X = right, +Z = down on minimap, yaw=0 faces +Z (down)
+    ctx.rotate(-heading + Math.PI);
+    ctx.fillStyle = '#cf5a38';
+    ctx.strokeStyle = '#fffaf2';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -10.5);
+    ctx.lineTo(7.5, 8);
+    ctx.lineTo(0, 4);
+    ctx.lineTo(-7.5, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   private roundRect(
