@@ -97,20 +97,33 @@
           <span id="nearby-action-label">吧台手冲咖啡 ☕</span>
         </button>
 
-        <button
-          id="btn-camera-preset"
-          type="button"
-          class="camera-fab"
-          title="点击切换 3D 镜头视角（也可鼠标拖拽旋转、滚轮缩放）"
-        >
-          <span>🎥</span>
-          <span id="camera-preset-label">跟随小人</span>
-        </button>
+        <div class="camera-controls-stack">
+          <button
+            id="btn-fpv-toggle"
+            type="button"
+            class="camera-fab"
+            title="随时切换第一人称视角（快捷键 V / ESC 退出）"
+          >
+            <span id="fpv-icon">👁️</span>
+            <span id="fpv-label">第一视角 (V)</span>
+          </button>
 
-        <footer class="stage-hint-bar">
+          <button
+            id="btn-camera-preset"
+            type="button"
+            class="camera-fab"
+            title="点击切换第三人称 3D 镜头视角（也可拖拽旋转、滚轮缩放）"
+          >
+            <span>🎥</span>
+            <span id="camera-preset-label">跟随小人</span>
+          </button>
+        </div>
+
+        <footer class="stage-hint-bar" id="stage-hint-bar">
           <span>🚶 WASD / 点空地行走</span>
+          <span>👁️ 按 V 切第一视角</span>
           <span>⌨️ E / 空格互动</span>
-          <span>🖱️ 拖拽旋转 · 滚轮缩放</span>
+          <span>🖱️ 拖拽环顾视角</span>
         </footer>
       </main>
 

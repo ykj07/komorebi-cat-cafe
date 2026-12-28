@@ -86,10 +86,18 @@ button {
   pointer-events: none;
 }
 
-.camera-fab {
+.camera-controls-stack {
   position: absolute;
   right: 16px;
   bottom: 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 12;
+}
+
+.camera-fab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -102,13 +110,18 @@ button {
   font-size: 0.78rem;
   font-weight: 700;
   box-shadow: var(--shadow-soft);
-  transition: transform 0.15s ease, background-color 0.15s ease;
-  z-index: 12;
+  transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .camera-fab:hover {
   background: var(--accent-amber-soft);
   transform: translateY(-1px);
+}
+
+.camera-fab.is-fpv-active {
+  background: var(--accent-terracotta);
+  color: #fffaf4;
+  border-color: hsla(22, 60%, 38%, 0.55);
 }
 
 .nearby-action-fab {

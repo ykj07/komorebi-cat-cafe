@@ -146,6 +146,7 @@ export class Scene3DRenderer {
   private overlayCtx: CanvasRenderingContext2D;
   private engine: GameEngine;
   private onPromptChange?: (prompt: NearbyPrompt | null) => void;
+  private onFpvChange?: (isFpv: boolean) => void;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -171,10 +172,21 @@ export class Scene3DRenderer {
   private playerYaw = 0;
   private playerWalkPhase = 0;
   private playerHop = 0;
+  private hasPlayerMoved = false;
   private walkDestination: THREE.Vector3 | null = null;
   private keysPressed = new Set<string>();
   private currentNearbyPrompt: NearbyPrompt | null = null;
   private lastPromptLabel = '';
+
+  // First-Person View (FPV) state
+  private isFirstPerson = false;
+  private fpvYaw = Math.PI - 0.12;
+  private fpvPitch = -0.05;
+  private isDraggingFpv = false;
+  private lastDragPos = { x: 0, y: 0 };
+  private savedThirdPersonPos = new THREE.Vector3();
+  private savedThirdPersonTarget = new THREE.Vector3();
+  private isGazingInteractive = false;
 
   private catRigs = new Map<string, CatMeshRig>();
   private catVisualPos = new Map<string, { x: number; z: number }>();
@@ -211,6 +223,7 @@ export class Scene3DRenderer {
     overlayCanvas: HTMLCanvasElement,
     engine: GameEngine,
     onPromptChange?: (prompt: NearbyPrompt | null) => void,
+    onFpvChange?: (isFpv: boolean) => void,
   ) {
     this.webglCanvas = webglCanvas;
     this.overlayCanvas = overlayCanvas;
@@ -219,6 +232,7 @@ export class Scene3DRenderer {
     this.overlayCtx = octx;
     this.engine = engine;
     this.onPromptChange = onPromptChange;
+    this.onFpvChange = onFpvChange;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: webglCanvas,
@@ -237,7 +251,7 @@ export class Scene3DRenderer {
     this.scene.background = this.curBgColor.clone();
     this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.011);
 
-    this.camera = new THREE.PerspectiveCamera(40, 1.4, 0.5, 160);
+    this.camera = new THREE.PerspectiveCamera(40, 1.4, 0.15, 160);
     const p = CAMERA_PRESETS.follow;
     this.camera.position.set(...p.pos);
 
@@ -387,7 +401,49 @@ export class Scene3DRenderer {
     return CAMERA_PRESETS[this.currentPreset].label;
   }
 
+  public isInFirstPerson(): boolean {
+    return this.isFirstPerson;
+  }
+
+  public setFirstPerson(enabled: boolean): void {
+    if (this.isFirstPerson === enabled) return;
+    this.isFirstPerson = enabled;
+
+    if (enabled) {
+      this.savedThirdPersonPos.copy(this.camera.position);
+      this.savedThirdPersonTarget.copy(this.controls.target);
+      this.controls.enabled = false;
+      this.isLerpingCamera = false;
+      this.playerRig.group.visible = false;
+      // Face the cozy café counter if player hasn't walked yet; otherwise look where they were facing
+      this.fpvYaw = this.hasPlayerMoved ? this.playerYaw : Math.PI - 0.14;
+      this.fpvPitch = -0.05;
+    } else {
+      this.isDraggingFpv = false;
+      this.playerRig.group.visible = true;
+      this.controls.enabled = true;
+      if (this.currentPreset === 'follow') {
+        this.lerpTargetLook.set(this.playerPos.x, 1.1, this.playerPos.z);
+        this.lerpTargetPos.set(this.playerPos.x - 0.6, 13.4, this.playerPos.z + 18.2);
+      } else {
+        this.lerpTargetPos.copy(this.savedThirdPersonPos);
+        this.lerpTargetLook.copy(this.savedThirdPersonTarget);
+      }
+      this.isLerpingCamera = true;
+    }
+
+    this.onFpvChange?.(this.isFirstPerson);
+  }
+
+  public toggleFirstPerson(): boolean {
+    this.setFirstPerson(!this.isFirstPerson);
+    return this.isFirstPerson;
+  }
+
   public cycleCameraPreset(): string {
+    if (this.isFirstPerson) {
+      this.setFirstPerson(false);
+    }
     const order: CameraPreset[] = ['follow', 'overview', 'cafe', 'garden'];
     const idx = order.indexOf(this.currentPreset);
     this.currentPreset = order[(idx + 1) % order.length];
@@ -448,11 +504,12 @@ export class Scene3DRenderer {
   }
 
   private bindInputEvents(): void {
-    // Keyboard movement (WASD / Arrow keys) + E/Space interaction
+    // Keyboard movement (WASD / Arrow keys) + E/Space interaction + V/Escape FPV toggle
     window.addEventListener('keydown', (e) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
+      const lowerKey = (e.key || '').toLowerCase();
       if (
         ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(
           e.code,
@@ -461,11 +518,18 @@ export class Scene3DRenderer {
         this.keysPressed.add(e.code);
         this.walkDestination = null;
         this.playerRig.walkTargetRing.visible = false;
-      } else if (e.code === 'KeyE' || e.code === 'Space') {
+      } else if (e.code === 'KeyE' || lowerKey === 'e' || e.code === 'Space' || e.key === ' ') {
         if (this.currentNearbyPrompt) {
           e.preventDefault();
           this.triggerNearbyInteraction();
         }
+      } else if (e.code === 'KeyV' || lowerKey === 'v') {
+        e.preventDefault();
+        this.engine.audio.unlock();
+        this.engine.audio.playSparkle();
+        this.toggleFirstPerson();
+      } else if ((e.code === 'Escape' || e.key === 'Escape') && this.isFirstPerson) {
+        this.setFirstPerson(false);
       }
     });
 
@@ -475,13 +539,24 @@ export class Scene3DRenderer {
 
     window.addEventListener('blur', () => {
       this.keysPressed.clear();
+      this.isDraggingFpv = false;
     });
 
     this.webglCanvas.addEventListener('pointerdown', (e) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
+      if (this.isFirstPerson) {
+        this.isDraggingFpv = true;
+        this.lastDragPos = { x: e.clientX, y: e.clientY };
+        this.webglCanvas.style.cursor = 'grabbing';
+      }
     });
 
-    this.webglCanvas.addEventListener('pointerup', (e) => {
+    window.addEventListener('pointerup', (e) => {
+      if (this.isDraggingFpv) {
+        this.isDraggingFpv = false;
+        this.webglCanvas.style.cursor = 'grab';
+      }
+      if (e.target !== this.webglCanvas) return;
       const dist = Math.hypot(
         e.clientX - this.pointerDownPos.x,
         e.clientY - this.pointerDownPos.y,
@@ -491,6 +566,16 @@ export class Scene3DRenderer {
     });
 
     this.webglCanvas.addEventListener('pointermove', (e) => {
+      if (this.isFirstPerson && this.isDraggingFpv) {
+        const dx = e.clientX - this.lastDragPos.x;
+        const dy = e.clientY - this.lastDragPos.y;
+        this.lastDragPos = { x: e.clientX, y: e.clientY };
+        this.fpvYaw -= dx * 0.0052;
+        this.fpvPitch = Math.max(-0.72, Math.min(0.62, this.fpvPitch - dy * 0.0044));
+        this.playerYaw = this.fpvYaw;
+        return;
+      }
+
       const ndc = this.getNDC(e.clientX, e.clientY);
       this.raycaster.setFromCamera(ndc, this.camera);
       const hits = this.raycaster.intersectObjects(this.getInteractiveTargets(), false);
@@ -678,22 +763,57 @@ export class Scene3DRenderer {
     // Update playable barista character movement & collision first!
     this.updatePlayer(safeDt);
 
-    // Camera follow / preset lerp
-    if (this.isLerpingCamera) {
-      this.camera.position.lerp(this.lerpTargetPos, Math.min(1, safeDt * 5.2));
-      this.controls.target.lerp(this.lerpTargetLook, Math.min(1, safeDt * 5.2));
-      if (this.camera.position.distanceTo(this.lerpTargetPos) < 0.08) {
-        this.isLerpingCamera = false;
-      }
-    } else if (this.currentPreset === 'follow') {
-      // Smoothly pan camera & OrbitControls target along with our walking avatar!
-      const desiredTarget = new THREE.Vector3(this.playerPos.x, 1.1, this.playerPos.z);
-      const delta = desiredTarget.clone().sub(this.controls.target);
-      const step = delta.multiplyScalar(Math.min(1, safeDt * 6.5));
-      this.controls.target.add(step);
-      this.camera.position.add(step);
+    // Smooth FOV transition (58° immersive eye-level in FPV vs 40° diorama in 3rd-person)
+    const targetFov = this.isFirstPerson ? 58 : 40;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, safeDt * 7.5);
+      this.camera.updateProjectionMatrix();
     }
-    this.controls.update();
+
+    if (this.isFirstPerson) {
+      const onPatio =
+        this.playerPos.x > -4.8 &&
+        this.playerPos.x < 9.4 &&
+        this.playerPos.z > -2.8 &&
+        this.playerPos.z < 5.3;
+      const groundY = onPatio ? 0.18 : 0.02;
+      const hopY = Math.sin(this.playerHop * Math.PI) * 0.35;
+      const headBob =
+        this.playerWalkPhase > 0 ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.07 : Math.sin(this.elapsed * 2) * 0.012;
+      const eyeY = groundY + 1.62 + hopY + headBob;
+
+      this.camera.position.lerp(
+        new THREE.Vector3(this.playerPos.x, eyeY, this.playerPos.z),
+        Math.min(1, safeDt * 18),
+      );
+      const lookDir = new THREE.Vector3(
+        Math.sin(this.fpvYaw) * Math.cos(this.fpvPitch),
+        Math.sin(this.fpvPitch),
+        Math.cos(this.fpvYaw) * Math.cos(this.fpvPitch),
+      );
+      this.camera.lookAt(this.camera.position.clone().add(lookDir));
+
+      // Check if center gaze crosshair is aimed at an interactive 3D target
+      this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+      const gazeHits = this.raycaster.intersectObjects(this.getInteractiveTargets(), false);
+      this.isGazingInteractive = gazeHits.length > 0 && gazeHits[0].distance < 10;
+    } else {
+      this.isGazingInteractive = false;
+      if (this.isLerpingCamera) {
+        this.camera.position.lerp(this.lerpTargetPos, Math.min(1, safeDt * 5.2));
+        this.controls.target.lerp(this.lerpTargetLook, Math.min(1, safeDt * 5.2));
+        if (this.camera.position.distanceTo(this.lerpTargetPos) < 0.08) {
+          this.isLerpingCamera = false;
+        }
+      } else if (this.currentPreset === 'follow') {
+        const desiredTarget = new THREE.Vector3(this.playerPos.x, 1.1, this.playerPos.z);
+        const delta = desiredTarget.clone().sub(this.controls.target);
+        const step = delta.multiplyScalar(Math.min(1, safeDt * 6.5));
+        this.controls.target.add(step);
+        this.camera.position.add(step);
+      }
+      this.controls.update();
+    }
 
     this.syncAtmosphere(safeDt);
     this.syncUpgradesAndPlots(safeDt);
@@ -720,13 +840,17 @@ export class Scene3DRenderer {
 
     let moveX = 0;
     let moveZ = 0;
-    const speed = 5.6;
+    const speed = this.isFirstPerson ? 4.8 : 5.6;
 
     if (inputForward !== 0 || inputRight !== 0) {
-      const camForward = new THREE.Vector3();
-      this.camera.getWorldDirection(camForward);
-      camForward.y = 0;
-      if (camForward.lengthSq() < 0.001) camForward.set(0, 0, -1);
+      const camForward = this.isFirstPerson
+        ? new THREE.Vector3(Math.sin(this.fpvYaw), 0, Math.cos(this.fpvYaw))
+        : new THREE.Vector3();
+      if (!this.isFirstPerson) {
+        this.camera.getWorldDirection(camForward);
+        camForward.y = 0;
+        if (camForward.lengthSq() < 0.001) camForward.set(0, 0, -1);
+      }
       camForward.normalize();
       const camRight = new THREE.Vector3(-camForward.z, 0, camForward.x);
 
@@ -754,6 +878,7 @@ export class Scene3DRenderer {
 
     const isMoving = Math.hypot(moveX, moveZ) > 0.001;
     if (isMoving) {
+      this.hasPlayerMoved = true;
       const nextSafe = resolveWorldCollision(
         this.playerPos.x + moveX,
         this.playerPos.z + moveZ,
@@ -762,11 +887,14 @@ export class Scene3DRenderer {
       this.playerPos.x = nextSafe.x;
       this.playerPos.z = nextSafe.z;
 
-      const targetYaw = Math.atan2(moveX, moveZ);
-      this.playerYaw = lerpAngle(this.playerYaw, targetYaw, Math.min(1, dt * 14));
+      if (!this.isFirstPerson) {
+        const targetYaw = Math.atan2(moveX, moveZ);
+        this.playerYaw = lerpAngle(this.playerYaw, targetYaw, Math.min(1, dt * 14));
+      } else {
+        this.playerYaw = this.fpvYaw;
+      }
       this.playerWalkPhase += dt * 11.5;
     } else {
-      // Smoothly return limbs to relaxed idle pose
       this.playerWalkPhase = 0;
     }
 
@@ -1036,7 +1164,13 @@ export class Scene3DRenderer {
           : Math.sin(this.elapsed * 2.5 + cat.x) * 0.035;
       rig.group.position.set(safe.x, baseY + cat.bounceY * 0.06 + walkBob, safe.z);
 
-      const targetAngle = cat.facing >= 0 ? 0 : Math.PI;
+      let targetAngle = cat.facing >= 0 ? 0 : Math.PI;
+      if (this.isFirstPerson) {
+        const distToPlayer = Math.hypot(this.playerPos.x - safe.x, this.playerPos.z - safe.z);
+        if (distToPlayer < 5.0) {
+          targetAngle = Math.atan2(-(this.playerPos.z - safe.z), this.playerPos.x - safe.x);
+        }
+      }
       rig.bodyPivot.rotation.y = lerpAngle(rig.bodyPivot.rotation.y, targetAngle, 0.16);
 
       const sq = Math.sin(cat.squash * Math.PI);
@@ -1393,7 +1527,29 @@ export class Scene3DRenderer {
       ctx.restore();
     }
 
-    // 6. Polaroid shutter flash
+    // 6. Subtle cozy center gaze dot in First-Person View
+    if (this.isFirstPerson) {
+      const cx = this.overlayCanvas.width * 0.5;
+      const cy = this.overlayCanvas.height * 0.5;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(dpr, dpr);
+      const r = this.isGazingInteractive ? 6.5 : 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = this.isGazingInteractive
+        ? 'rgba(255, 224, 128, 0.92)'
+        : 'rgba(255, 252, 244, 0.72)';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = this.isGazingInteractive
+        ? 'rgba(184, 92, 42, 0.9)'
+        : 'rgba(68, 48, 34, 0.45)';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 7. Polaroid shutter flash
     if (this.engine.photoFlash > 0) {
       ctx.fillStyle = `rgba(255, 252, 245, ${this.engine.photoFlash * 0.78})`;
       ctx.fillRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
