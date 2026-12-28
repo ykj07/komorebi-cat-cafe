@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f6ead4'/%3E%3Cpath d='M18 26l6-12 7 9h2l7-9 6 12v14a14 14 0 0 1-28 0V26z' fill='%23d87454'/%3E%3Ccircle cx='26' cy='34' r='2.5' fill='%232e221b'/%3E%3Ccircle cx='38' cy='34' r='2.5' fill='%232e221b'/%3E%3Cpath d='M29 39q3 3 6 0' stroke='%232e221b' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <title>森间猫咖 · 日光小筑 — 治愈系放置模拟经营</title>
+    <meta
+      name="description"
+      content="在阳光洒落的林间经营一家温暖猫咖：种植咖啡豆与浆果、撸猫收集治愈心意、点亮分支升级树、迎接森林小动物访客。"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <main class="stage-pane" aria-label="森间猫咖互动场景">
+        <canvas id="game-canvas" class="game-canvas"></canvas>
+
+        <header class="hud-bar">
+          <div class="brand-group">
+            <h1 class="brand-title">森间猫咖</h1>
+            <button
+              id="btn-time-phase"
+              type="button"
+              class="phase-chip"
+              title="点击切换昼夜氛围（自动 / 清晨 / 午后 / 黄昏 / 星夜）"
+            >
+              <span id="phase-icon">☀️</span>
+              <span id="phase-label">第 1 天 · 午后</span>
+            </button>
+          </div>
+
+          <div class="resources-group" aria-live="polite">
+            <div class="resource-pill" title="阳光金币与当前放置每秒预估收益">
+              <span class="res-icon">🪙</span>
+              <div class="res-text">
+                <strong id="hud-coins">0</strong>
+                <small id="hud-cps">+0.0/秒</small>
+              </div>
+            </div>
+
+            <div class="resource-pill" title="治愈心意：撸猫、招待顾客与收集萤火获得">
+              <span class="res-icon">💖</span>
+              <div class="res-text">
+                <strong id="hud-hearts">0</strong>
+                <small>治愈心意</small>
+              </div>
+            </div>
+
+            <div class="cozy-meter-box" id="cozy-meter-box" title="互动积攒暖心值，满槽后开启全店加速">
+              <div class="cozy-meter-head">
+                <span id="cozy-meter-label">暖心时光</span>
+                <span id="cozy-meter-val">0%</span>
+              </div>
+              <div class="cozy-bar-track">
+                <div class="cozy-bar-fill" id="cozy-bar-fill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="audio-group">
+            <button id="btn-sfx" type="button" class="icon-btn" title="切换音效">🔔</button>
+            <button id="btn-bgm" type="button" class="icon-btn" title="切换治愈八音盒背景音">🎵</button>
+          </div>
+        </header>
+
+        <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+        <footer class="stage-hint-bar">
+          <span>☕ 点吧台手冲</span>
+          <span>🌱 点花圃浇水/采摘</span>
+          <span>🐾 点猫咪撸猫</span>
+          <span>✨ 点萤火虫/樱花瓣</span>
+        </footer>
+      </main>
+
+      <aside class="journal-pane" aria-label="猫咖经营手账">
+        <nav class="tab-nav" role="tablist">
+          <button
+            id="tab-btn-tree"
+            class="tab-btn is-active"
+            role="tab"
+            aria-selected="true"
+            data-tab="tree"
+          >
+            升级树 <span id="badge-tree" class="tab-badge" hidden>0</span>
+          </button>
+          <button
+            id="tab-btn-codex"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            data-tab="codex"
+          >
+            猫咪与食谱
+          </button>
+          <button
+            id="tab-btn-goals"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            data-tab="goals"
+          >
+            成就 <span id="badge-goals" class="tab-badge" hidden>0</span>
+          </button>
+          <button
+            id="tab-btn-save"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            data-tab="save"
+          >
+            手账存档
+          </button>
+        </nav>
+
+        <div id="panel-body" class="panel-body"></div>
+      </aside>
+    </div>
+
+    <div id="offline-modal" class="modal-backdrop" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="offline-title">
+        <div class="modal-eyebrow">欢迎回到日光小筑</div>
+        <h2 id="offline-title" class="modal-title">猫咪们一直乖乖看店呢 🐾</h2>
+        <p id="offline-desc" class="modal-desc"></p>
+        <div class="offline-stats-row">
+          <div class="offline-stat">
+            <span>🪙 营业收入</span>
+            <strong id="offline-coins">+0</strong>
+          </div>
+          <div class="offline-stat">
+            <span>💖 收到心意</span>
+            <strong id="offline-hearts">+0</strong>
+          </div>
+          <div class="offline-stat">
+            <span>☕ 招待访客</span>
+            <strong id="offline-cups">0 位</strong>
+          </div>
+        </div>
+        <button id="btn-claim-offline" type="button" class="primary-btn full-width">
+          收下心意，继续营业
+        </button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
