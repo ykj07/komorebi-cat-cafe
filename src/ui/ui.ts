@@ -53,6 +53,11 @@ export class UIController {
   private cozyFill: HTMLElement;
   private btnSfx: HTMLButtonElement;
   private btnBgm: HTMLButtonElement;
+  private btnJournalToggle: HTMLButtonElement;
+  private badgeJournalTotal: HTMLElement;
+  private journalDrawer: HTMLElement;
+  private journalBackdrop: HTMLElement;
+  private isDrawerOpen = false;
   private badgeTree: HTMLElement;
   private badgeGoals: HTMLElement;
   private panelBody: HTMLElement;
@@ -76,6 +81,10 @@ export class UIController {
     this.cozyFill = this.mustGet('cozy-bar-fill');
     this.btnSfx = this.mustGet('btn-sfx') as HTMLButtonElement;
     this.btnBgm = this.mustGet('btn-bgm') as HTMLButtonElement;
+    this.btnJournalToggle = this.mustGet('btn-journal-toggle') as HTMLButtonElement;
+    this.badgeJournalTotal = this.mustGet('badge-journal-total');
+    this.journalDrawer = this.mustGet('journal-drawer');
+    this.journalBackdrop = this.mustGet('journal-backdrop');
     this.badgeTree = this.mustGet('badge-tree');
     this.badgeGoals = this.mustGet('badge-goals');
     this.panelBody = this.mustGet('panel-body');
@@ -94,6 +103,23 @@ export class UIController {
     this.checkOfflineModal();
   }
 
+  public setDrawerOpen(open: boolean): void {
+    if (this.isDrawerOpen === open) return;
+    this.isDrawerOpen = open;
+    this.journalDrawer.classList.toggle('is-open', open);
+    this.journalDrawer.setAttribute('aria-hidden', String(!open));
+    this.journalBackdrop.hidden = !open;
+    this.btnJournalToggle.classList.toggle('is-open', open);
+    this.btnJournalToggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      this.renderActivePanel(true);
+    }
+  }
+
+  public isJournalOpen(): boolean {
+    return this.isDrawerOpen;
+  }
+
   private mustGet(id: string): HTMLElement {
     const el = document.getElementById(id);
     if (!el) throw new Error(`Missing DOM element #${id}`);
@@ -101,29 +127,61 @@ export class UIController {
   }
 
   private bindStaticControls(): void {
-    this.mustGet('btn-time-phase').addEventListener('click', () => {
+    this.mustGet('btn-time-phase').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLButtonElement).blur();
       this.engine.audio.unlock();
       this.engine.cycleTimeLock();
     });
 
-    this.mustGet('btn-weather').addEventListener('click', () => {
+    this.mustGet('btn-weather').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLButtonElement).blur();
       this.engine.audio.unlock();
       this.engine.cycleWeatherLock();
     });
 
-    this.mustGet('btn-photo').addEventListener('click', () => {
+    this.mustGet('btn-photo').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLButtonElement).blur();
       this.engine.audio.unlock();
       this.onTakePhoto();
     });
 
     this.btnSfx.addEventListener('click', () => {
+      this.btnSfx.blur();
       this.engine.audio.unlock();
       this.engine.toggleSfx();
     });
 
     this.btnBgm.addEventListener('click', () => {
+      this.btnBgm.blur();
       this.engine.audio.unlock();
       this.engine.toggleBgm();
+    });
+
+    this.btnJournalToggle.addEventListener('click', () => {
+      this.btnJournalToggle.blur();
+      this.engine.audio.unlock();
+      this.engine.audio.playSparkle();
+      this.setDrawerOpen(!this.isDrawerOpen);
+    });
+
+    this.mustGet('btn-journal-close').addEventListener('click', () => {
+      this.setDrawerOpen(false);
+    });
+
+    this.journalBackdrop.addEventListener('click', () => {
+      this.setDrawerOpen(false);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        this.engine.audio.unlock();
+        this.setDrawerOpen(!this.isDrawerOpen);
+      } else if ((e.code === 'Escape' || e.key === 'Escape') && this.isDrawerOpen) {
+        this.setDrawerOpen(false);
+      }
     });
 
     this.mustGet('btn-claim-offline').addEventListener('click', () => {
@@ -305,6 +363,10 @@ export class UIController {
     const claimableGoals = this.engine.getClaimableGoalsBadgeCount();
     this.badgeGoals.hidden = claimableGoals === 0;
     this.badgeGoals.textContent = String(claimableGoals);
+
+    const totalPending = availUpgrades + claimableGoals;
+    this.badgeJournalTotal.hidden = totalPending === 0;
+    this.badgeJournalTotal.textContent = String(totalPending);
   }
 
   private flushToasts(): void {

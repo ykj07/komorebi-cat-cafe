@@ -81,10 +81,38 @@
             <button id="btn-photo" type="button" class="icon-btn" title="拍摄 3D 复古拍立得留念照">📸</button>
             <button id="btn-sfx" type="button" class="icon-btn" title="切换音效与雨声">🔔</button>
             <button id="btn-bgm" type="button" class="icon-btn" title="切换治愈八音盒背景音">🎵</button>
+            <button
+              id="btn-journal-toggle"
+              type="button"
+              class="journal-toggle-btn"
+              aria-expanded="false"
+              aria-controls="journal-drawer"
+              title="展开/收起升级树与经营手账（快捷键 Tab）"
+            >
+              <span class="jt-icon">📖</span>
+              <span class="jt-label">经营手账</span>
+              <span id="badge-journal-total" class="tab-badge" hidden>0</span>
+            </button>
           </div>
         </header>
 
         <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+        <div
+          id="virtual-joystick"
+          class="virtual-joystick"
+          role="application"
+          aria-label="虚拟模拟摇杆：拖拽控制小人走位"
+          title="按住拖拽摇杆自由走位（支持键盘 WASD）"
+        >
+          <span class="joy-dir joy-dir-up">▲</span>
+          <span class="joy-dir joy-dir-down">▼</span>
+          <span class="joy-dir joy-dir-left">◀</span>
+          <span class="joy-dir joy-dir-right">▶</span>
+          <div id="joystick-knob" class="joystick-knob">
+            <span class="joystick-paw">🐾</span>
+          </div>
+        </div>
 
         <button
           id="btn-nearby-action"
@@ -120,14 +148,31 @@
         </div>
 
         <footer class="stage-hint-bar" id="stage-hint-bar">
-          <span>🚶 WASD / 点空地行走</span>
-          <span>👁️ 按 V 切第一视角</span>
+          <span>🕹️ 左下角摇杆 / WASD 走位</span>
+          <span>👁️ V 第一视角</span>
           <span>⌨️ E / 空格互动</span>
-          <span>🖱️ 拖拽环顾视角</span>
+          <span>📖 右上角手账升级</span>
         </footer>
       </main>
 
-      <aside class="journal-pane" aria-label="猫咖经营手账">
+      <div id="journal-backdrop" class="journal-backdrop" hidden></div>
+
+      <aside id="journal-drawer" class="journal-pane" aria-label="猫咖经营手账" aria-hidden="true">
+        <div class="drawer-header">
+          <div class="drawer-title-group">
+            <span>📖</span>
+            <h2>森间经营手账</h2>
+          </div>
+          <button
+            id="btn-journal-close"
+            type="button"
+            class="drawer-close-btn"
+            aria-label="收起经营手账"
+            title="收起手账（Tab / ESC）"
+          >
+            ✕
+          </button>
+        </div>
         <nav class="tab-nav" role="tablist">
           <button
             id="tab-btn-tree"

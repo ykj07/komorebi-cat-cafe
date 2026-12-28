@@ -3,6 +3,7 @@ import { CanvasRenderer } from './canvas/renderer.ts';
 import { AudioEngine } from './engine/audio.ts';
 import { GameEngine } from './engine/game.ts';
 import { Scene3DRenderer, type NearbyPrompt } from './scene3d/renderer3d.ts';
+import { VirtualJoystick } from './ui/joystick.ts';
 import { UIController } from './ui/ui.ts';
 
 interface GameRenderer {
@@ -22,6 +23,7 @@ function bootstrap(): void {
   const engine = new GameEngine(audio);
 
   let renderer: GameRenderer;
+  let scene3d: Scene3DRenderer | null = null;
   const camBtn = document.getElementById('btn-camera-preset') as HTMLButtonElement | null;
   const camLabel = document.getElementById('camera-preset-label');
   const fpvBtn = document.getElementById('btn-fpv-toggle') as HTMLButtonElement | null;
@@ -29,6 +31,9 @@ function bootstrap(): void {
   const nearbyBtn = document.getElementById('btn-nearby-action') as HTMLButtonElement | null;
   const nearbyLabel = document.getElementById('nearby-action-label');
   const hintBar = document.getElementById('stage-hint-bar');
+  const joyBase = document.getElementById('virtual-joystick');
+  const joyKnob = document.getElementById('joystick-knob');
+  const joystick = joyBase && joyKnob ? new VirtualJoystick(joyBase, joyKnob) : null;
 
   const handlePromptChange = (prompt: NearbyPrompt | null) => {
     if (!nearbyBtn || !nearbyLabel) return;
@@ -47,8 +52,8 @@ function bootstrap(): void {
     }
     if (hintBar) {
       hintBar.innerHTML = isFpv
-        ? '<span>👁️ 第一视角漫步中</span><span>🚶 WASD 移动</span><span>🖱️ 按住拖拽环顾四周</span><span>⌨️ V / ESC 切回第三视角</span>'
-        : '<span>🚶 WASD / 点空地行走</span><span>👁️ 按 V 切第一视角</span><span>⌨️ E / 空格互动</span><span>🖱️ 拖拽环顾视角</span>';
+        ? '<span>👁️ 第一视角漫步</span><span>🕹️ 摇杆 / WASD 走位</span><span>🖱️ 拖拽环顾四周</span><span>⌨️ V / ESC 切回第三视角</span>'
+        : '<span>🕹️ 左下角摇杆 / WASD 走位</span><span>👁️ V 第一视角</span><span>⌨️ E / 空格互动</span><span>📖 右上角手账升级</span>';
     }
   };
 
@@ -56,6 +61,7 @@ function bootstrap(): void {
     if (!overlay) throw new Error('Missing overlay canvas');
     const r3d = new Scene3DRenderer(canvas, overlay, engine, handlePromptChange, handleFpvChange);
     renderer = r3d;
+    scene3d = r3d;
     if (camBtn && camLabel) {
       camLabel.textContent = r3d.getCameraPresetLabel();
       camBtn.addEventListener('click', () => {
@@ -84,6 +90,7 @@ function bootstrap(): void {
     if (camBtn) camBtn.hidden = true;
     if (fpvBtn) fpvBtn.hidden = true;
     if (nearbyBtn) nearbyBtn.hidden = true;
+    if (joyBase) joyBase.hidden = true;
     if (overlay) overlay.hidden = true;
   }
 
@@ -109,6 +116,11 @@ function bootstrap(): void {
   const frame = (now: number) => {
     const dt = (now - lastTime) / 1000;
     lastTime = now;
+
+    if (scene3d && joystick) {
+      const v = joystick.getVector();
+      scene3d.setJoystickInput(v.x, v.y);
+    }
 
     engine.update(dt);
     renderer.render(dt);

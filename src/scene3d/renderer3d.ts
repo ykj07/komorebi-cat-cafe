@@ -8,7 +8,7 @@ import {
   PLOT_POSITIONS,
 } from '../engine/game.ts';
 import type { TimePhase } from '../types.ts';
-import { resolveWorldCollision } from './collision.ts';
+import { getGroundHeight, resolveWorldCollision } from './collision.ts';
 import { simTo3D, world3DToSim } from './coords.ts';
 import {
   buildAccessoryMesh,
@@ -28,8 +28,9 @@ import {
   type SpecialGuestMeshRig,
   type VisitorMeshRig,
 } from './models.ts';
+import { buildWorldExpansion, type WorldExpansionRig } from './worldExpansion.ts';
 
-export type CameraPreset = 'follow' | 'overview' | 'cafe' | 'garden';
+export type CameraPreset = 'follow' | 'overview' | 'pond' | 'cafe' | 'garden';
 
 export interface NearbyPrompt {
   label: string;
@@ -61,7 +62,7 @@ const PHASE_LIGHTING: Record<TimePhase, PhaseLighting> = {
     hemiGround: 0x89a86b,
     hemiIntensity: 0.98,
     groundTint: 0xffffff,
-    sunPos: [-16, 18, 12],
+    sunPos: [-22, 24, 18],
     warmLights: 0.3,
     windowGlow: 0.25,
     starOpacity: 0,
@@ -75,7 +76,7 @@ const PHASE_LIGHTING: Record<TimePhase, PhaseLighting> = {
     hemiGround: 0x84a866,
     hemiIntensity: 1.02,
     groundTint: 0xffffff,
-    sunPos: [-8, 23, 15],
+    sunPos: [-12, 30, 20],
     warmLights: 0.2,
     windowGlow: 0.2,
     starOpacity: 0,
@@ -89,7 +90,7 @@ const PHASE_LIGHTING: Record<TimePhase, PhaseLighting> = {
     hemiGround: 0x676b50,
     hemiIntensity: 0.78,
     groundTint: 0xd9be9c,
-    sunPos: [-22, 9, 10],
+    sunPos: [-28, 12, 14],
     warmLights: 2.0,
     windowGlow: 0.9,
     starOpacity: 0.35,
@@ -103,7 +104,7 @@ const PHASE_LIGHTING: Record<TimePhase, PhaseLighting> = {
     hemiGround: 0x355046,
     hemiIntensity: 0.85,
     groundTint: 0x739686,
-    sunPos: [16, 19, -8],
+    sunPos: [20, 24, -12],
     warmLights: 3.1,
     windowGlow: 1.45,
     starOpacity: 0.95,
@@ -114,10 +115,11 @@ const CAMERA_PRESETS: Record<
   CameraPreset,
   { pos: [number, number, number]; target: [number, number, number]; label: string }
 > = {
-  follow: { pos: [-1.2, 13.4, 18.8], target: [-0.6, 1.1, 0.2], label: '跟随小人' },
-  overview: { pos: [-1.8, 20.4, 31.6], target: [-1.2, 0.9, 0.2], label: '3D 全景' },
+  follow: { pos: [-1.2, 13.8, 19.6], target: [-0.6, 1.1, 0.4], label: '跟随小人' },
+  overview: { pos: [-2.0, 29.0, 44.0], target: [1.5, 1.0, 1.0], label: '山谷全景' },
+  pond: { pos: [31.5, 11.2, 15.5], target: [18.5, 1.2, 1.0], label: '小桥荷塘' },
   cafe: { pos: [2.8, 7.6, 13.6], target: [2.0, 1.9, -2.6], label: '吧台近景' },
-  garden: { pos: [-11.5, 10.5, 13.5], target: [-8.5, 0.9, -0.4], label: '花圃视角' },
+  garden: { pos: [-13.5, 11.5, 14.5], target: [-11.5, 1.0, -0.4], label: '花圃水井' },
 };
 
 interface CollectibleMeshEntry {
@@ -165,6 +167,7 @@ export class Scene3DRenderer {
   private cafeRig: CafeCabinRig;
   private gardenRig: GardenRig;
   private decorRig: CourtyardDecorRig;
+  private worldExpansion: WorldExpansionRig;
 
   // Playable 3D Barista Avatar
   private playerRig: PlayerAvatarRig;
@@ -175,6 +178,8 @@ export class Scene3DRenderer {
   private hasPlayerMoved = false;
   private walkDestination: THREE.Vector3 | null = null;
   private keysPressed = new Set<string>();
+  private joyInputX = 0;
+  private joyInputY = 0;
   private currentNearbyPrompt: NearbyPrompt | null = null;
   private lastPromptLabel = '';
 
@@ -249,9 +254,9 @@ export class Scene3DRenderer {
 
     this.scene = new THREE.Scene();
     this.scene.background = this.curBgColor.clone();
-    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.011);
+    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0072);
 
-    this.camera = new THREE.PerspectiveCamera(40, 1.4, 0.15, 160);
+    this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.15, 220);
     const p = CAMERA_PRESETS.follow;
     this.camera.position.set(...p.pos);
 
@@ -260,10 +265,10 @@ export class Scene3DRenderer {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.enablePan = false;
-    this.controls.minDistance = 8.5;
-    this.controls.maxDistance = 38;
-    this.controls.minPolarAngle = 0.28;
-    this.controls.maxPolarAngle = Math.PI * 0.44;
+    this.controls.minDistance = 8.0;
+    this.controls.maxDistance = 58;
+    this.controls.minPolarAngle = 0.26;
+    this.controls.maxPolarAngle = Math.PI * 0.445;
     this.controls.addEventListener('start', () => {
       this.isLerpingCamera = false;
     });
@@ -273,12 +278,12 @@ export class Scene3DRenderer {
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff6dc, 1.95);
-    this.sunLight.position.set(-8, 23, 15);
+    this.sunLight.position.set(-12, 30, 20);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 70;
-    const d = 23;
+    this.sunLight.shadow.camera.far = 110;
+    const d = 40;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -287,26 +292,26 @@ export class Scene3DRenderer {
     this.scene.add(this.sunLight);
 
     this.sunOrb = new THREE.Mesh(
-      new THREE.SphereGeometry(2.1, 18, 14),
+      new THREE.SphereGeometry(2.5, 18, 14),
       new THREE.MeshBasicMaterial({ color: 0xfff5cc }),
     );
     this.scene.add(this.sunOrb);
 
     const starGeo = new THREE.BufferGeometry();
-    const starCount = 160;
+    const starCount = 220;
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
       const theta = Math.random() * Math.PI * 2;
-      const phi = Math.random() * Math.PI * 0.42;
-      const r = 68;
+      const phi = Math.random() * Math.PI * 0.44;
+      const r = 92;
       starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      starPos[i * 3 + 1] = r * Math.cos(phi) + 6;
+      starPos[i * 3 + 1] = r * Math.cos(phi) + 8;
       starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
     }
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
     this.starMat = new THREE.PointsMaterial({
       color: 0xfff7d6,
-      size: 0.75,
+      size: 0.9,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -330,21 +335,25 @@ export class Scene3DRenderer {
     this.decorRig = buildCourtyardDecor();
     this.scene.add(this.decorRig.group);
 
+    // v5.0 Expanded Sunlit Valley Landmarks, Stream, Lotus Pond, Arched Bridge & Instanced Flora!
+    this.worldExpansion = buildWorldExpansion();
+    this.scene.add(this.worldExpansion.group);
+
     // Playable 3D Barista Avatar!
     this.playerRig = buildPlayerAvatar();
     const startSafe = resolveWorldCollision(this.playerPos.x, this.playerPos.z, 0.58);
-    this.playerPos.set(startSafe.x, 0.18, startSafe.z);
+    this.playerPos.set(startSafe.x, getGroundHeight(startSafe.x, startSafe.z), startSafe.z);
     this.playerRig.group.position.copy(this.playerPos);
     this.scene.add(this.playerRig.group);
     this.scene.add(this.playerRig.walkTargetRing);
 
-    // 3D Weather Particles
-    const rainCount = 260;
+    // 3D Weather Particles covering the expanded valley
+    const rainCount = 360;
     this.rainPositions = new Float32Array(rainCount * 6);
     for (let i = 0; i < rainCount; i++) {
-      const rx = (Math.random() - 0.5) * 38;
-      const ry = Math.random() * 20;
-      const rz = (Math.random() - 0.5) * 30;
+      const rx = (Math.random() - 0.5) * 68;
+      const ry = Math.random() * 22;
+      const rz = (Math.random() - 0.5) * 62;
       this.rainPositions[i * 6] = rx;
       this.rainPositions[i * 6 + 1] = ry;
       this.rainPositions[i * 6 + 2] = rz;
@@ -361,40 +370,49 @@ export class Scene3DRenderer {
     this.rainLines.visible = false;
     this.scene.add(this.rainLines);
 
-    const snowCount = 220;
+    const snowCount = 320;
     this.snowPositions = new Float32Array(snowCount * 3);
     for (let i = 0; i < snowCount; i++) {
-      this.snowPositions[i * 3] = (Math.random() - 0.5) * 36;
-      this.snowPositions[i * 3 + 1] = Math.random() * 18;
-      this.snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 28;
+      this.snowPositions[i * 3] = (Math.random() - 0.5) * 66;
+      this.snowPositions[i * 3 + 1] = Math.random() * 20;
+      this.snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 60;
     }
     const snowGeo = new THREE.BufferGeometry();
     snowGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPositions, 3));
     this.snowPoints = new THREE.Points(
       snowGeo,
-      new THREE.PointsMaterial({ color: 0xffffff, size: 0.24, transparent: true, opacity: 0.88 }),
+      new THREE.PointsMaterial({ color: 0xffffff, size: 0.26, transparent: true, opacity: 0.88 }),
     );
     this.snowPoints.visible = false;
     this.scene.add(this.snowPoints);
 
-    const petalCount = 140;
+    const petalCount = 200;
     this.petalPositions = new Float32Array(petalCount * 3);
     for (let i = 0; i < petalCount; i++) {
-      this.petalPositions[i * 3] = (Math.random() - 0.5) * 34;
-      this.petalPositions[i * 3 + 1] = Math.random() * 14;
-      this.petalPositions[i * 3 + 2] = (Math.random() - 0.5) * 24;
+      this.petalPositions[i * 3] = (Math.random() - 0.5) * 62;
+      this.petalPositions[i * 3 + 1] = Math.random() * 16;
+      this.petalPositions[i * 3 + 2] = (Math.random() - 0.5) * 56;
     }
     const petalGeo = new THREE.BufferGeometry();
     petalGeo.setAttribute('position', new THREE.BufferAttribute(this.petalPositions, 3));
     this.petalPoints = new THREE.Points(
       petalGeo,
-      new THREE.PointsMaterial({ color: 0xfcc8da, size: 0.28, transparent: true, opacity: 0.9 }),
+      new THREE.PointsMaterial({ color: 0xfcc8da, size: 0.3, transparent: true, opacity: 0.9 }),
     );
     this.petalPoints.visible = false;
     this.scene.add(this.petalPoints);
 
     this.bindInputEvents();
     this.resize();
+  }
+
+  public setJoystickInput(x: number, y: number): void {
+    this.joyInputX = x;
+    this.joyInputY = y;
+    if (Math.hypot(x, y) > 0.05) {
+      this.walkDestination = null;
+      this.playerRig.walkTargetRing.visible = false;
+    }
   }
 
   public getCameraPresetLabel(): string {
@@ -415,7 +433,6 @@ export class Scene3DRenderer {
       this.controls.enabled = false;
       this.isLerpingCamera = false;
       this.playerRig.group.visible = false;
-      // Face the cozy café counter if player hasn't walked yet; otherwise look where they were facing
       this.fpvYaw = this.hasPlayerMoved ? this.playerYaw : Math.PI - 0.14;
       this.fpvPitch = -0.05;
     } else {
@@ -423,8 +440,9 @@ export class Scene3DRenderer {
       this.playerRig.group.visible = true;
       this.controls.enabled = true;
       if (this.currentPreset === 'follow') {
-        this.lerpTargetLook.set(this.playerPos.x, 1.1, this.playerPos.z);
-        this.lerpTargetPos.set(this.playerPos.x - 0.6, 13.4, this.playerPos.z + 18.2);
+        const gy = getGroundHeight(this.playerPos.x, this.playerPos.z);
+        this.lerpTargetLook.set(this.playerPos.x, gy + 1.0, this.playerPos.z);
+        this.lerpTargetPos.set(this.playerPos.x - 0.6, gy + 13.6, this.playerPos.z + 18.8);
       } else {
         this.lerpTargetPos.copy(this.savedThirdPersonPos);
         this.lerpTargetLook.copy(this.savedThirdPersonTarget);
@@ -444,13 +462,14 @@ export class Scene3DRenderer {
     if (this.isFirstPerson) {
       this.setFirstPerson(false);
     }
-    const order: CameraPreset[] = ['follow', 'overview', 'cafe', 'garden'];
+    const order: CameraPreset[] = ['follow', 'overview', 'pond', 'cafe', 'garden'];
     const idx = order.indexOf(this.currentPreset);
     this.currentPreset = order[(idx + 1) % order.length];
     const preset = CAMERA_PRESETS[this.currentPreset];
     if (this.currentPreset === 'follow') {
-      this.lerpTargetLook.set(this.playerPos.x, 1.1, this.playerPos.z);
-      this.lerpTargetPos.set(this.playerPos.x - 0.6, 13.4, this.playerPos.z + 18.2);
+      const gy = getGroundHeight(this.playerPos.x, this.playerPos.z);
+      this.lerpTargetLook.set(this.playerPos.x, gy + 1.0, this.playerPos.z);
+      this.lerpTargetPos.set(this.playerPos.x - 0.6, gy + 13.6, this.playerPos.z + 18.8);
     } else {
       this.lerpTargetPos.set(...preset.pos);
       this.lerpTargetLook.set(...preset.target);
@@ -685,8 +704,9 @@ export class Scene3DRenderer {
     const pt = new THREE.Vector3();
     if (this.raycaster.ray.intersectPlane(groundPlane, pt)) {
       const safe = resolveWorldCollision(pt.x, pt.z, 0.58);
-      this.walkDestination = new THREE.Vector3(safe.x, 0.18, safe.z);
-      this.playerRig.walkTargetRing.position.set(safe.x, 0.21, safe.z);
+      const gy = getGroundHeight(safe.x, safe.z);
+      this.walkDestination = new THREE.Vector3(safe.x, gy, safe.z);
+      this.playerRig.walkTargetRing.position.set(safe.x, gy + 0.05, safe.z);
       this.playerRig.walkTargetRing.visible = true;
       this.engine.audio.unlock();
     }
@@ -763,24 +783,22 @@ export class Scene3DRenderer {
     // Update playable barista character movement & collision first!
     this.updatePlayer(safeDt);
 
-    // Smooth FOV transition (58° immersive eye-level in FPV vs 40° diorama in 3rd-person)
-    const targetFov = this.isFirstPerson ? 58 : 40;
+    // Smooth FOV transition (58° immersive eye-level in FPV vs 42° scenic valley in 3rd-person)
+    const targetFov = this.isFirstPerson ? 58 : 42;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, safeDt * 7.5);
       this.camera.updateProjectionMatrix();
     }
 
+    const playerGroundY = getGroundHeight(this.playerPos.x, this.playerPos.z);
+
     if (this.isFirstPerson) {
-      const onPatio =
-        this.playerPos.x > -4.8 &&
-        this.playerPos.x < 9.4 &&
-        this.playerPos.z > -2.8 &&
-        this.playerPos.z < 5.3;
-      const groundY = onPatio ? 0.18 : 0.02;
       const hopY = Math.sin(this.playerHop * Math.PI) * 0.35;
       const headBob =
-        this.playerWalkPhase > 0 ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.07 : Math.sin(this.elapsed * 2) * 0.012;
-      const eyeY = groundY + 1.62 + hopY + headBob;
+        this.playerWalkPhase > 0
+          ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.07
+          : Math.sin(this.elapsed * 2) * 0.012;
+      const eyeY = playerGroundY + 1.62 + hopY + headBob;
 
       this.camera.position.lerp(
         new THREE.Vector3(this.playerPos.x, eyeY, this.playerPos.z),
@@ -806,7 +824,7 @@ export class Scene3DRenderer {
           this.isLerpingCamera = false;
         }
       } else if (this.currentPreset === 'follow') {
-        const desiredTarget = new THREE.Vector3(this.playerPos.x, 1.1, this.playerPos.z);
+        const desiredTarget = new THREE.Vector3(this.playerPos.x, playerGroundY + 1.0, this.playerPos.z);
         const delta = desiredTarget.clone().sub(this.controls.target);
         const step = delta.multiplyScalar(Math.min(1, safeDt * 6.5));
         this.controls.target.add(step);
@@ -830,9 +848,9 @@ export class Scene3DRenderer {
   }
 
   private updatePlayer(dt: number): void {
-    // 1. Determine movement intent from WASD / Arrow keys (camera-relative!)
-    let inputForward = 0;
-    let inputRight = 0;
+    // 1. Determine movement intent from Virtual Analog Joystick + WASD / Arrow keys (camera-relative!)
+    let inputForward = this.joyInputY;
+    let inputRight = this.joyInputX;
     if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) inputForward += 1;
     if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) inputForward -= 1;
     if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) inputRight += 1;
@@ -840,9 +858,10 @@ export class Scene3DRenderer {
 
     let moveX = 0;
     let moveZ = 0;
-    const speed = this.isFirstPerson ? 4.8 : 5.6;
+    const maxSpeed = this.isFirstPerson ? 5.6 : 6.8;
+    const rawLen = Math.hypot(inputForward, inputRight);
 
-    if (inputForward !== 0 || inputRight !== 0) {
+    if (rawLen > 0.04) {
       const camForward = this.isFirstPerson
         ? new THREE.Vector3(Math.sin(this.fpvYaw), 0, Math.cos(this.fpvYaw))
         : new THREE.Vector3();
@@ -854,13 +873,14 @@ export class Scene3DRenderer {
       camForward.normalize();
       const camRight = new THREE.Vector3(-camForward.z, 0, camForward.x);
 
+      const mag = Math.min(1, rawLen);
       const moveVec = camForward
-        .multiplyScalar(inputForward)
-        .add(camRight.multiplyScalar(inputRight));
+        .multiplyScalar(inputForward / rawLen)
+        .add(camRight.multiplyScalar(inputRight / rawLen));
       if (moveVec.lengthSq() > 0.001) {
         moveVec.normalize();
-        moveX = moveVec.x * speed * dt;
-        moveZ = moveVec.z * speed * dt;
+        moveX = moveVec.x * maxSpeed * mag * dt;
+        moveZ = moveVec.z * maxSpeed * mag * dt;
       }
     } else if (this.walkDestination) {
       const dx = this.walkDestination.x - this.playerPos.x;
@@ -870,13 +890,14 @@ export class Scene3DRenderer {
         this.walkDestination = null;
         this.playerRig.walkTargetRing.visible = false;
       } else {
-        const step = Math.min(dist, speed * dt);
+        const step = Math.min(dist, maxSpeed * dt);
         moveX = (dx / dist) * step;
         moveZ = (dz / dist) * step;
       }
     }
 
-    const isMoving = Math.hypot(moveX, moveZ) > 0.001;
+    const moveDist = Math.hypot(moveX, moveZ);
+    const isMoving = moveDist > 0.001;
     if (isMoving) {
       this.hasPlayerMoved = true;
       const nextSafe = resolveWorldCollision(
@@ -893,7 +914,7 @@ export class Scene3DRenderer {
       } else {
         this.playerYaw = this.fpvYaw;
       }
-      this.playerWalkPhase += dt * 11.5;
+      this.playerWalkPhase += dt * (8.5 + Math.min(1, moveDist / Math.max(0.001, maxSpeed * dt)) * 4.5);
     } else {
       this.playerWalkPhase = 0;
     }
@@ -902,20 +923,21 @@ export class Scene3DRenderer {
       this.playerHop = Math.max(0, this.playerHop - dt * 3.8);
     }
 
-    // Apply articulated animation to PlayerAvatarRig!
+    // Apply articulated animation + smooth elevation across bridge, patio, gazebo & pier!
     const hopY = Math.sin(this.playerHop * Math.PI) * 0.45;
     const stride = isMoving ? Math.sin(this.playerWalkPhase) : 0;
-    const walkBob = isMoving ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.12 : Math.sin(this.elapsed * 2.4) * 0.025;
+    const walkBob = isMoving
+      ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.12
+      : Math.sin(this.elapsed * 2.4) * 0.025;
 
-    // Slight elevation when stepping on patio stone slab
-    const onPatio =
-      this.playerPos.x > -4.8 &&
-      this.playerPos.x < 9.4 &&
-      this.playerPos.z > -2.8 &&
-      this.playerPos.z < 5.3;
-    const groundY = onPatio ? 0.18 : 0.02;
+    const targetGroundY = getGroundHeight(this.playerPos.x, this.playerPos.z);
+    this.playerPos.y += (targetGroundY - this.playerPos.y) * Math.min(1, dt * 18);
 
-    this.playerRig.group.position.set(this.playerPos.x, groundY + hopY + walkBob, this.playerPos.z);
+    this.playerRig.group.position.set(
+      this.playerPos.x,
+      this.playerPos.y + hopY + walkBob,
+      this.playerPos.z,
+    );
     this.playerRig.bodyPivot.rotation.y = this.playerYaw;
     this.playerRig.leftLeg.rotation.x = stride * 0.65;
     this.playerRig.rightLeg.rotation.x = -stride * 0.65;
@@ -1052,7 +1074,7 @@ export class Scene3DRenderer {
     this.sunLight.intensity += (target.sunIntensity - this.sunLight.intensity) * lerpSpeed;
     this.sunLight.position.lerp(new THREE.Vector3(...target.sunPos), lerpSpeed);
 
-    this.sunOrb.position.copy(this.sunLight.position).multiplyScalar(2.1);
+    this.sunOrb.position.copy(this.sunLight.position).multiplyScalar(2.2);
     (this.sunOrb.material as THREE.MeshBasicMaterial).color.setHex(
       phase === 'night' ? 0xfff3c4 : phase === 'sunset' ? 0xffb86b : 0xfff8d6,
     );
@@ -1076,9 +1098,25 @@ export class Scene3DRenderer {
     }
     this.decorRig.fountainLight.intensity = 0.7 + target.warmLights * 0.6;
 
+    // Gently animate rising café chimney smoke puffs
+    this.cafeRig.smokePuffs.forEach((puff, idx) => {
+      const cycle = ((this.elapsed * 0.28 + idx / this.cafeRig.smokePuffs.length) % 1);
+      puff.position.set(
+        4.1 + Math.sin(this.elapsed * 1.1 + idx) * 0.22 + cycle * 0.85,
+        7.55 + cycle * 3.2,
+        -1.0 + Math.cos(this.elapsed * 0.9 + idx) * 0.18,
+      );
+      const s = 0.55 + cycle * 1.15;
+      puff.scale.setScalar(s);
+      (puff.material as THREE.MeshStandardMaterial).opacity = Math.sin(cycle * Math.PI) * 0.42;
+    });
+
+    // Update animated eastern stream/pond, koi fish, campfire & lanterns!
+    this.worldExpansion.update(this.elapsed, dt, target.warmLights);
+
     this.cloudsGroup.children.forEach((c, idx) => {
-      c.position.x += dt * (0.45 + (idx % 3) * 0.14);
-      if (c.position.x > 26) c.position.x = -26;
+      c.position.x += dt * (0.48 + (idx % 3) * 0.15);
+      if (c.position.x > 48) c.position.x = -48;
     });
   }
 

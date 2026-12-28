@@ -14,9 +14,64 @@ export interface CircleObstacle {
   r: number;
 }
 
-const MAX_ISLAND_RADIUS = 17.6;
+/** Expanded sunlit valley walkable radius (4.5x walkable area vs v4.1!) */
+export const MAX_ISLAND_RADIUS = 37.5;
 
-// Precomputed exact 3D solid obstacles matching models.ts geometry
+/** Single source of truth for the walkable arched wooden footbridge over the eastern stream */
+export const BRIDGE_CONFIG = {
+  centerX: 18.9,
+  centerZ: -2.2,
+  halfSpanX: 4.1, // x from 14.8 to 23.0
+  halfWidthZ: 1.38, // z from -3.58 to -0.82
+  archHeight: 1.18,
+  baseY: 0.08,
+} as const;
+
+/** Exact parabolic deck height at a given X on the eastern wooden bridge */
+export function getBridgeDeckHeight(x: number): number {
+  const t = Math.max(-1, Math.min(1, (x - BRIDGE_CONFIG.centerX) / BRIDGE_CONFIG.halfSpanX));
+  return BRIDGE_CONFIG.baseY + (1 - t * t) * BRIDGE_CONFIG.archHeight;
+}
+
+/** Returns true if (x, z) is inside the walkable bridge corridor */
+export function isOnBridge(x: number, z: number, marginX = 0.25): boolean {
+  return (
+    Math.abs(x - BRIDGE_CONFIG.centerX) <= BRIDGE_CONFIG.halfSpanX + marginX &&
+    Math.abs(z - BRIDGE_CONFIG.centerZ) <= BRIDGE_CONFIG.halfWidthZ - 0.12
+  );
+}
+
+/**
+ * Smooth ground elevation query used by the playable avatar, FPV eye-height,
+ * and walking destination marker so characters walk smoothly over the patio,
+ * the arched wooden bridge, the northern gazebo stone deck, and the lakeside pier.
+ */
+export function getGroundHeight(x: number, z: number): number {
+  // 1. Walkable arched wooden footbridge over eastern stream
+  if (isOnBridge(x, z, 0.2)) {
+    return getBridgeDeckHeight(x);
+  }
+
+  // 2. Central sandstone café patio
+  if (x > -4.9 && x < 9.35 && z > -2.95 && z < 5.3) {
+    return 0.18;
+  }
+
+  // 3. Northern Stargazing Gazebo octagonal raised stone terrace at (-8.5, -17.5)
+  const dGazebo = Math.hypot(x - -8.5, z - -17.5);
+  if (dGazebo < 3.65) {
+    return 0.28;
+  }
+
+  // 4. Lakeside wooden viewing pier on east pond shore at (25.2, 8.8)
+  if (x > 23.4 && x < 27.6 && z > 6.8 && z < 10.8) {
+    return 0.22;
+  }
+
+  return 0.02;
+}
+
+// Precomputed exact 3D solid obstacles matching models.ts & worldExpansion.ts geometry
 export function getWorldObstacles(): {
   boxes: AabbObstacle[];
   circles: CircleObstacle[];
@@ -27,9 +82,9 @@ export function getWorldObstacles(): {
   // 1. Café cabin, wooden deck & serving counter
   const cabin = simTo3D(692, 305, 0);
   boxes.push({
-    minX: cabin.x - 6.3,
-    maxX: cabin.x + 6.3,
-    minZ: cabin.z - 2.9,
+    minX: cabin.x - 6.35,
+    maxX: cabin.x + 6.35,
+    minZ: cabin.z - 2.95,
     maxZ: cabin.z + 3.25,
   });
 
@@ -42,7 +97,7 @@ export function getWorldObstacles(): {
     maxZ: fence.z + 0.45,
   });
 
-  // 3. 4 Raised garden beds (solid boxes so player & cats walk cleanly along aisles!)
+  // 3. 4 Raised garden beds
   for (const p of PLOT_POSITIONS) {
     const pos = simTo3D(p.x, p.y, 0);
     boxes.push({
@@ -53,7 +108,7 @@ export function getWorldObstacles(): {
     });
   }
 
-  // 4. 3 Patio tables (table is +1.55 in front of seat cushion)
+  // 4. 3 Patio tables (kept first in circles[] so ignoreTableCircles works!)
   for (const seat of SEAT_POSITIONS) {
     const pos = simTo3D(seat.x, seat.y, 0);
     circles.push({ x: pos.x, z: pos.z + 1.55, r: 1.05 });
@@ -66,7 +121,7 @@ export function getWorldObstacles(): {
   const fountain = simTo3D(1020, 610, 0);
   circles.push({ x: fountain.x, z: fountain.z, r: 2.35 });
 
-  // 6. Cozy patio cat tree (right of café cabin) & entrance chalkboard stand
+  // 6. Cozy patio props: cat tree, chalkboard stand, mailbox
   const catTree = simTo3D(915, 435, 0);
   circles.push({ x: catTree.x, z: catTree.z, r: 0.95 });
 
@@ -75,6 +130,77 @@ export function getWorldObstacles(): {
 
   const mailbox = simTo3D(520, 695, 0);
   circles.push({ x: mailbox.x, z: mailbox.z, r: 0.55 });
+
+  // === v5.0 EXPANDED WORLD LANDMARK COLLIDERS ===
+
+  // 7. Eastern Stream & Lotus Pond water barriers (leaves bridge corridor z ∈ [-3.5, -0.9] completely walkable!)
+  // 7a. Northern stream segment (north of bridge: z from -30 to -3.85)
+  boxes.push({ minX: 16.2, maxX: 21.6, minZ: -30.0, maxZ: -3.85 });
+  // 7b. Southern stream neck (south of bridge: z from -0.55 to +3.2)
+  boxes.push({ minX: 16.2, maxX: 21.6, minZ: -0.55, maxZ: 3.2 });
+  // 7c. Lotus Pond main water basin (centered at x: 19.6, z: 6.4, r: 4.55)
+  circles.push({ x: 19.6, z: 6.4, r: 4.55 });
+  // 7d. Southern stream outflow (z from 10.6 to 28.0)
+  boxes.push({ minX: 16.5, maxX: 21.3, minZ: 10.6, maxZ: 28.0 });
+
+  // 7e. Arched wooden bridge side guardrails (keeps player safely on the bridge deck!)
+  boxes.push({
+    minX: BRIDGE_CONFIG.centerX - BRIDGE_CONFIG.halfSpanX + 0.15,
+    maxX: BRIDGE_CONFIG.centerX + BRIDGE_CONFIG.halfSpanX - 0.15,
+    minZ: BRIDGE_CONFIG.centerZ - BRIDGE_CONFIG.halfWidthZ - 0.22,
+    maxZ: BRIDGE_CONFIG.centerZ - BRIDGE_CONFIG.halfWidthZ + 0.16,
+  });
+  boxes.push({
+    minX: BRIDGE_CONFIG.centerX - BRIDGE_CONFIG.halfSpanX + 0.15,
+    maxX: BRIDGE_CONFIG.centerX + BRIDGE_CONFIG.halfSpanX - 0.15,
+    minZ: BRIDGE_CONFIG.centerZ + BRIDGE_CONFIG.halfWidthZ - 0.16,
+    maxZ: BRIDGE_CONFIG.centerZ + BRIDGE_CONFIG.halfWidthZ + 0.22,
+  });
+
+  // 8. East Bank Landmarks: Weeping Willow trunk + Lakeside Bench
+  circles.push({ x: 26.8, z: -0.2, r: 1.05 });
+  boxes.push({ minX: 26.1, maxX: 27.3, minZ: 7.5, maxZ: 10.1 });
+
+  // 9. West Garden Village: Stone Water Well + Botanist's Potting Bench
+  circles.push({ x: -20.6, z: -1.8, r: 1.65 });
+  boxes.push({ minX: -20.8, maxX: -18.2, minZ: 3.9, maxZ: 5.7 });
+
+  // 10. South Entrance Pergola Archway pillars (wide open 4.6u center corridor!)
+  circles.push({ x: -3.1, z: 15.8, r: 0.55 });
+  circles.push({ x: 2.1, z: 15.8, r: 0.55 });
+
+  // 11. Southwest Campfire Stone Hearth & Log Benches
+  circles.push({ x: -10.5, z: 15.2, r: 1.35 });
+  boxes.push({ minX: -13.6, maxX: -12.4, minZ: 13.7, maxZ: 16.7 });
+  boxes.push({ minX: -11.9, maxX: -9.1, minZ: 17.6, maxZ: 18.6 });
+
+  // 12. Southeast Picnic Basket (blanket itself is walkable!)
+  circles.push({ x: 10.2, z: 14.9, r: 0.65 });
+
+  // 13. Northern Stargazing Gazebo perimeter pillars (walkable inside via south & east openings!)
+  const gx = -8.5;
+  const gz = -17.5;
+  const gr = 3.15;
+  for (let i = 0; i < 8; i++) {
+    const ang = (Math.PI * 2 * i) / 8 + Math.PI / 8;
+    circles.push({ x: gx + Math.cos(ang) * gr, z: gz + Math.sin(ang) * gr, r: 0.28 });
+  }
+  // Telescope stand inside gazebo edge
+  circles.push({ x: gx - 1.1, z: gz - 1.1, r: 0.45 });
+
+  // 14. Accent landmark trees inside the valley
+  const innerTreeTrunks: Array<[number, number, number]> = [
+    [-25.5, -12.0, 0.85],
+    [-26.5, 11.5, 0.85],
+    [-19.0, 22.0, 0.85],
+    [10.5, -18.5, 0.9],
+    [29.0, -14.5, 0.9],
+    [29.5, 16.5, 0.9],
+    [4.5, 25.0, 0.85],
+  ];
+  for (const [tx, tz, tr] of innerTreeTrunks) {
+    circles.push({ x: tx, z: tz, r: tr });
+  }
 
   return { boxes, circles };
 }
@@ -94,7 +220,7 @@ export function resolveWorldCollision(
   let rx = x;
   let rz = z;
 
-  for (let iter = 0; iter < 2; iter++) {
+  for (let iter = 0; iter < 3; iter++) {
     // Push out of AABBs
     for (const b of CACHED_OBSTACLES.boxes) {
       const closestX = Math.max(b.minX, Math.min(rx, b.maxX));
@@ -110,7 +236,6 @@ export function resolveWorldCollision(
           rx += (dx / dist) * push;
           rz += (dz / dist) * push;
         } else {
-          // Inside AABB: push out along nearest edge
           const dLeft = Math.abs(rx - b.minX);
           const dRight = Math.abs(b.maxX - rx);
           const dTop = Math.abs(rz - b.minZ);
@@ -140,12 +265,12 @@ export function resolveWorldCollision(
       }
     }
 
-    // Keep within sunlit forest clearing boundary
-    const radialDist = Math.hypot(rx, rz + 1.0);
+    // Keep within expanded sunlit forest valley boundary
+    const radialDist = Math.hypot(rx, rz);
     if (radialDist > MAX_ISLAND_RADIUS) {
       const s = MAX_ISLAND_RADIUS / radialDist;
       rx *= s;
-      rz = (rz + 1.0) * s - 1.0;
+      rz *= s;
     }
   }
 
