@@ -11,7 +11,7 @@
     <title>森间猫咖 · 日光小筑 — 治愈系放置模拟经营</title>
     <meta
       name="description"
-      content="在阳光洒落的林间经营一家温暖猫咖：种植咖啡豆与浆果、撸猫收集治愈心意、点亮分支升级树、迎接森林小动物访客。"
+      content="在阳光洒落的林间经营一家温暖猫咖：体验晴雨樱雪动态天气、给猫咪换装养成、接待林间奇遇贵宾收集明信片、点亮分支升级树。"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -36,6 +36,15 @@
             >
               <span id="phase-icon">☀️</span>
               <span id="phase-label">第 1 天 · 午后</span>
+            </button>
+            <button
+              id="btn-weather"
+              type="button"
+              class="phase-chip"
+              title="点击切换天气（自动 / 晴日 / 细雨 / 落樱 / 初雪）"
+            >
+              <span id="weather-icon">🌤️</span>
+              <span id="weather-label">晴日</span>
             </button>
           </div>
 
@@ -68,7 +77,8 @@
           </div>
 
           <div class="audio-group">
-            <button id="btn-sfx" type="button" class="icon-btn" title="切换音效">🔔</button>
+            <button id="btn-photo" type="button" class="icon-btn" title="拍摄复古拍立得留念照">📸</button>
+            <button id="btn-sfx" type="button" class="icon-btn" title="切换音效与雨声">🔔</button>
             <button id="btn-bgm" type="button" class="icon-btn" title="切换治愈八音盒背景音">🎵</button>
           </div>
         </header>
@@ -79,7 +89,7 @@
           <span>☕ 点吧台手冲</span>
           <span>🌱 点花圃浇水/采摘</span>
           <span>🐾 点猫咪撸猫</span>
-          <span>✨ 点萤火虫/樱花瓣</span>
+          <span>🦉 留意林间贵宾与萤火</span>
         </footer>
       </main>
 
@@ -101,7 +111,7 @@
             aria-selected="false"
             data-tab="codex"
           >
-            猫咪与食谱
+            猫咪手账
           </button>
           <button
             id="tab-btn-goals"
@@ -110,7 +120,7 @@
             aria-selected="false"
             data-tab="goals"
           >
-            成就 <span id="badge-goals" class="tab-badge" hidden>0</span>
+            委托成就 <span id="badge-goals" class="tab-badge" hidden>0</span>
           </button>
           <button
             id="tab-btn-save"
@@ -119,7 +129,7 @@
             aria-selected="false"
             data-tab="save"
           >
-            手账存档
+            存档
           </button>
         </nav>
 

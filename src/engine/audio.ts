@@ -1,13 +1,22 @@
-// Web Audio API cozy sound synthesizer (zero external audio dependencies)
+// Web Audio API cozy synthesizer: musical pentatonic escalation, procedural brown-noise rain, shutter click & musicbox BGM
 
-const PENTATONIC_HZ = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99];
+const PENTATONIC_HZ = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0];
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private sfxEnabled = true;
   private bgmEnabled = false;
+  private rainAudioEnabled = true;
+  private isRainingNow = false;
+
   private bgmTimer: number | null = null;
   private bgmStep = 0;
+
+  private rainGain: GainNode | null = null;
+  private rainSource: AudioBufferSourceNode | null = null;
+
+  private brewCombo = 0;
+  private lastBrewTime = 0;
 
   public setSfxEnabled(enabled: boolean): void {
     this.sfxEnabled = enabled;
@@ -21,6 +30,18 @@ export class AudioEngine {
     } else {
       this.stopBgmLoop();
     }
+    this.syncRainAmbience();
+  }
+
+  public setRainAudioEnabled(enabled: boolean): void {
+    this.rainAudioEnabled = enabled;
+    this.syncRainAmbience();
+  }
+
+  public setWeatherRaining(raining: boolean): void {
+    if (this.isRainingNow === raining) return;
+    this.isRainingNow = raining;
+    this.syncRainAmbience();
   }
 
   public unlock(): void {
@@ -31,6 +52,7 @@ export class AudioEngine {
     if (this.bgmEnabled && this.bgmTimer === null) {
       this.startBgmLoop();
     }
+    this.syncRainAmbience();
   }
 
   private ensureContext(): AudioContext | null {
@@ -47,6 +69,59 @@ export class AudioEngine {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  private syncRainAmbience(): void {
+    const shouldPlay = this.isRainingNow && this.rainAudioEnabled && (this.sfxEnabled || this.bgmEnabled);
+    if (!this.ctx) return;
+
+    if (shouldPlay) {
+      if (!this.rainSource) {
+        // Generate 3-second soft brown-noise buffer filtered like gentle rain on wooden eaves
+        const sampleRate = this.ctx.sampleRate;
+        const length = sampleRate * 3;
+        const buffer = this.ctx.createBuffer(1, length, sampleRate);
+        const data = buffer.getChannelData(0);
+        let lastOut = 0;
+        for (let i = 0; i < length; i++) {
+          const white = Math.random() * 2 - 1;
+          data[i] = (lastOut + 0.03 * white) / 1.03;
+          lastOut = data[i];
+          data[i] *= 2.4;
+        }
+
+        const source = this.ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+
+        const lowpass = this.ctx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.value = 950;
+
+        const highpass = this.ctx.createBiquadFilter();
+        highpass.type = 'highpass';
+        highpass.frequency.value = 180;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.055, this.ctx.currentTime + 1.4);
+
+        source.connect(lowpass);
+        lowpass.connect(highpass);
+        highpass.connect(gain);
+        gain.connect(this.ctx.destination);
+        source.start();
+
+        this.rainSource = source;
+        this.rainGain = gain;
+      } else if (this.rainGain) {
+        this.rainGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.rainGain.gain.linearRampToValueAtTime(0.055, this.ctx.currentTime + 0.8);
+      }
+    } else if (this.rainGain && this.ctx) {
+      this.rainGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.rainGain.gain.linearRampToValueAtTime(0.0001, this.ctx.currentTime + 0.6);
+    }
   }
 
   private playTone(
@@ -71,7 +146,7 @@ export class AudioEngine {
     }
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.014);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
@@ -89,8 +164,16 @@ export class AudioEngine {
 
   public playBrew(): void {
     if (!this.sfxEnabled) return;
-    this.playTone(340, 0.09, 'sine', 0.065, 0, 440);
-    this.playTone(523.25, 0.14, 'triangle', 0.055, 0.05);
+    const now = performance.now();
+    if (now - this.lastBrewTime < 1100) {
+      this.brewCombo = (this.brewCombo + 1) % 8;
+    } else {
+      this.brewCombo = 0;
+    }
+    this.lastBrewTime = now;
+    const note = PENTATONIC_HZ[this.brewCombo % PENTATONIC_HZ.length];
+    this.playTone(note * 0.75, 0.09, 'sine', 0.055, 0, note);
+    this.playTone(note * 1.5, 0.16, 'triangle', 0.05, 0.045);
   }
 
   public playWater(): void {
@@ -109,7 +192,6 @@ export class AudioEngine {
 
   public playPurr(): void {
     if (!this.sfxEnabled) return;
-    // Soft warm chord + gentle feline chime
     this.playTone(329.63, 0.28, 'sine', 0.055, 0);
     this.playTone(392.0, 0.3, 'triangle', 0.05, 0.04);
     this.playTone(523.25, 0.32, 'sine', 0.06, 0.09, 587.33);
@@ -129,12 +211,26 @@ export class AudioEngine {
     });
   }
 
+  public playSpecialGuest(): void {
+    if (!this.sfxEnabled) return;
+    const notes = [440.0, 523.25, 659.25, 880.0, 1046.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.36, 'sine', 0.065, i * 0.08);
+    });
+  }
+
   public playCozyRush(): void {
     if (!this.sfxEnabled) return;
     const notes = [392.0, 493.88, 587.33, 783.99, 987.77];
     notes.forEach((n, i) => {
       this.playTone(n, 0.4, 'sine', 0.065, i * 0.065);
     });
+  }
+
+  public playShutter(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(1100, 0.035, 'square', 0.04, 0, 320);
+    this.playTone(680, 0.05, 'triangle', 0.045, 0.055, 420);
   }
 
   private startBgmLoop(): void {

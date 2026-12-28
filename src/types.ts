@@ -2,7 +2,13 @@ export type BranchId = 'craft' | 'garden' | 'cats' | 'decor';
 
 export type TimePhase = 'morning' | 'afternoon' | 'sunset' | 'night';
 
+export type WeatherType = 'sunny' | 'rainy' | 'blossom' | 'snowy';
+
 export type CropType = 'coffee' | 'berry' | 'matcha' | 'honey';
+
+export type CatAccessoryId = 'none' | 'leaf' | 'ribbon' | 'beret' | 'chef' | 'flower' | 'crown';
+
+export type SpecialGuestId = 'owl_poet' | 'deer_postman' | 'raccoon_critic';
 
 export interface UpgradeNodeDef {
   id: string;
@@ -38,6 +44,32 @@ export interface CatDef {
   quotes: string[];
 }
 
+export interface CatAccessoryDef {
+  id: CatAccessoryId;
+  name: string;
+  icon: string;
+  heartCost: number;
+  description: string;
+}
+
+export interface PostcardDef {
+  id: string;
+  title: string;
+  sender: string;
+  icon: string;
+  palette: [string, string];
+  message: string;
+}
+
+export interface SpecialGuestDef {
+  id: SpecialGuestId;
+  name: string;
+  title: string;
+  icon: string;
+  greeting: string;
+  rewardText: string;
+}
+
 export interface RecipeDef {
   id: string;
   name: string;
@@ -59,12 +91,26 @@ export interface AchievementDef {
   check: (state: GameSaveState) => boolean;
 }
 
+export type QuestKind = 'brew' | 'pet' | 'harvest' | 'serve' | 'collect';
+
+export interface ActiveQuest {
+  uid: number;
+  kind: QuestKind;
+  title: string;
+  icon: string;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardHearts: number;
+}
+
 export interface PlotState {
   index: number;
   crop: CropType;
   progress: number; // 0..1
   unlocked: boolean;
   waterBoost: number; // seconds remaining
+  squash?: number; // transient visual bounce
 }
 
 export interface GameStats {
@@ -75,13 +121,17 @@ export interface GameStats {
   totalPets: number;
   totalFirefliesCaught: number;
   totalBrewClicks: number;
+  totalSpecialGuests: number;
+  totalPhotosTaken: number;
   playTimeSeconds: number;
 }
 
 export interface GameSettings {
   sfxEnabled: boolean;
   bgmEnabled: boolean;
+  rainAudioEnabled: boolean;
   lockedPhase: TimePhase | 'auto';
+  lockedWeather: WeatherType | 'auto';
 }
 
 export interface GameSaveState {
@@ -92,11 +142,22 @@ export interface GameSaveState {
   dayCount: number;
   /** 0..1 continuous cycle: 0-0.25 morning, 0.25-0.55 afternoon, 0.55-0.78 sunset, 0.78-1 night */
   timeOfDay: number;
+  weather: WeatherType;
+  weatherTimer: number;
   cozyMeter: number; // 0..100
   cozyRushRemaining: number; // seconds
+  criticRushRemaining: number; // seconds from Raccoon Critic event
   purchasedUpgrades: string[];
   claimedAchievements: string[];
+  unlockedAccessories: CatAccessoryId[];
+  catAccessories: Record<string, CatAccessoryId>;
+  catCustomNames: Record<string, string>;
+  catLevels: Record<string, number>;
+  catXp: Record<string, number>;
   catPetCounts: Record<string, number>;
+  collectedPostcards: string[];
+  activeQuests: ActiveQuest[];
+  questsCompleted: number;
   plots: PlotState[];
   stats: GameStats;
   settings: GameSettings;
@@ -122,6 +183,7 @@ export interface CatEntity {
   walkPhase: number;
   blinkTimer: number;
   bounceY: number;
+  squash: number; // -1..1 elastic squash/stretch
   speechText: string | null;
   speechTimer: number;
 }
@@ -142,6 +204,20 @@ export interface VisitorEntity {
   walkPhase: number;
   facing: -1 | 1;
   moodColor: string;
+  squash: number;
+}
+
+export interface SpecialGuestEntity {
+  uid: number;
+  id: SpecialGuestId;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  state: 'arriving' | 'waiting' | 'leaving';
+  lifeTimer: number;
+  walkPhase: number;
+  bounceY: number;
 }
 
 export interface FloatingText {
@@ -165,14 +241,14 @@ export interface Particle {
   alpha: number;
   life: number;
   maxLife: number;
-  kind: 'sparkle' | 'heart' | 'steam' | 'water' | 'petal' | 'leaf';
+  kind: 'sparkle' | 'heart' | 'steam' | 'water' | 'petal' | 'leaf' | 'snow' | 'ripple';
   rotation: number;
   vRot: number;
 }
 
 export interface AmbientCollectible {
   id: number;
-  kind: 'firefly' | 'petal';
+  kind: 'firefly' | 'petal' | 'snowflake';
   x: number;
   y: number;
   vx: number;

@@ -1,9 +1,10 @@
 import { ACHIEVEMENTS } from '../data/achievements.ts';
 import { CATS } from '../data/cats.ts';
+import { CAT_ACCESSORIES, POSTCARDS, WEATHER_META } from '../data/extras.ts';
 import { RECIPES } from '../data/recipes.ts';
 import { BRANCH_META, UPGRADES, getUpgradeById } from '../data/upgrades.ts';
 import { GameEngine } from '../engine/game.ts';
-import type { BranchId, TimePhase } from '../types.ts';
+import type { BranchId, CatAccessoryId, TimePhase } from '../types.ts';
 
 type TabId = 'tree' | 'codex' | 'goals' | 'save';
 
@@ -32,6 +33,7 @@ function formatDuration(sec: number): string {
 
 export class UIController {
   private engine: GameEngine;
+  private onTakePhoto: () => void;
   private activeTab: TabId = 'tree';
   private activeBranch: BranchId = 'craft';
   private selectedUpgradeId: string = 'craft_pour_over';
@@ -43,6 +45,8 @@ export class UIController {
   private hudHearts: HTMLElement;
   private phaseIcon: HTMLElement;
   private phaseLabel: HTMLElement;
+  private weatherIcon: HTMLElement;
+  private weatherLabel: HTMLElement;
   private cozyBox: HTMLElement;
   private cozyLabel: HTMLElement;
   private cozyVal: HTMLElement;
@@ -55,14 +59,17 @@ export class UIController {
   private toastContainer: HTMLElement;
   private offlineModal: HTMLElement;
 
-  constructor(engine: GameEngine) {
+  constructor(engine: GameEngine, onTakePhoto: () => void) {
     this.engine = engine;
+    this.onTakePhoto = onTakePhoto;
 
     this.hudCoins = this.mustGet('hud-coins');
     this.hudCps = this.mustGet('hud-cps');
     this.hudHearts = this.mustGet('hud-hearts');
     this.phaseIcon = this.mustGet('phase-icon');
     this.phaseLabel = this.mustGet('phase-label');
+    this.weatherIcon = this.mustGet('weather-icon');
+    this.weatherLabel = this.mustGet('weather-label');
     this.cozyBox = this.mustGet('cozy-meter-box');
     this.cozyLabel = this.mustGet('cozy-meter-label');
     this.cozyVal = this.mustGet('cozy-meter-val');
@@ -99,6 +106,16 @@ export class UIController {
       this.engine.cycleTimeLock();
     });
 
+    this.mustGet('btn-weather').addEventListener('click', () => {
+      this.engine.audio.unlock();
+      this.engine.cycleWeatherLock();
+    });
+
+    this.mustGet('btn-photo').addEventListener('click', () => {
+      this.engine.audio.unlock();
+      this.onTakePhoto();
+    });
+
     this.btnSfx.addEventListener('click', () => {
       this.engine.audio.unlock();
       this.engine.toggleSfx();
@@ -132,7 +149,6 @@ export class UIController {
       });
     });
 
-    // Event delegation for dynamic panel interactions
     this.panelBody.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
       const actionEl = target.closest<HTMLElement>('[data-action]');
@@ -165,6 +181,30 @@ export class UIController {
       } else if (action === 'pet-cat') {
         const id = actionEl.dataset.id;
         if (id) this.engine.petCatById(id);
+      } else if (action === 'feed-cat') {
+        const id = actionEl.dataset.id;
+        if (id) this.engine.feedCatTreat(id);
+      } else if (action === 'rename-cat') {
+        const id = actionEl.dataset.id;
+        if (id) {
+          const current = this.engine.getCatDisplayName(id);
+          const next = window.prompt('给这只小猫起一个新名字（最多 8 个字，留空恢复默认）：', current);
+          if (next !== null) {
+            this.engine.renameCat(id, next);
+          }
+        }
+      } else if (action === 'equip-acc') {
+        const catId = actionEl.dataset.cat;
+        const accId = actionEl.dataset.acc as CatAccessoryId | undefined;
+        if (catId && accId) {
+          const ok = this.engine.buyOrEquipAccessory(catId, accId);
+          if (!ok) {
+            this.engine.pushToast('💖', '治愈心意还差一点点', '多撸猫或招待访客就能解锁这款头饰啦');
+          }
+        }
+      } else if (action === 'claim-quest') {
+        const uid = Number(actionEl.dataset.uid);
+        if (!Number.isNaN(uid)) this.engine.claimQuest(uid);
       } else if (action === 'claim-achievement') {
         const id = actionEl.dataset.id;
         if (id) this.engine.claimAchievement(id);
@@ -222,17 +262,30 @@ export class UIController {
     const s = this.engine.state;
     const phase = this.engine.getTimePhase();
     const meta = PHASE_LABELS[phase];
-    const lockTag = s.settings.lockedPhase === 'auto' ? '' : ' · 定格';
+    const lockTag = s.settings.lockedPhase === 'auto' ? '' : '·定';
+
+    const weather = this.engine.getWeather();
+    const wMeta = WEATHER_META[weather];
+    const wShortMap = { sunny: '晴日', rainy: '细雨', blossom: '落樱', snowy: '初雪' } as const;
+    const wShort = wShortMap[weather];
 
     this.hudCoins.textContent = formatNum(s.coins);
     this.hudCps.textContent = `+${this.engine.getEstimatedCoinsPerSecond().toFixed(1)}/秒`;
     this.hudHearts.textContent = formatNum(s.hearts);
     this.phaseIcon.textContent = meta.icon;
-    this.phaseLabel.textContent = `第 ${s.dayCount} 天 · ${meta.name}${lockTag}`;
+    this.phaseLabel.textContent = `第${s.dayCount}天·${meta.name}${lockTag}`;
+    this.weatherIcon.textContent = wMeta.icon;
+    this.weatherLabel.textContent =
+      s.settings.lockedWeather === 'auto' ? wShort : `${wShort}·定`;
 
-    if (s.cozyRushRemaining > 0) {
+    if (s.criticRushRemaining > 0) {
       this.cozyBox.classList.add('is-rush');
-      this.cozyLabel.textContent = '✨ 暖心加速中';
+      this.cozyLabel.textContent = '⭐ 口碑双倍';
+      this.cozyVal.textContent = `${Math.ceil(s.criticRushRemaining)}s`;
+      this.cozyFill.style.width = `${(s.criticRushRemaining / 18) * 100}%`;
+    } else if (s.cozyRushRemaining > 0) {
+      this.cozyBox.classList.add('is-rush');
+      this.cozyLabel.textContent = '✨ 暖心加速';
       this.cozyVal.textContent = `${Math.ceil(s.cozyRushRemaining)}s`;
       this.cozyFill.style.width = `${(s.cozyRushRemaining / 22) * 100}%`;
     } else {
@@ -249,7 +302,7 @@ export class UIController {
     this.badgeTree.hidden = availUpgrades === 0;
     this.badgeTree.textContent = String(availUpgrades);
 
-    const claimableGoals = this.engine.getClaimableAchievementCount();
+    const claimableGoals = this.engine.getClaimableGoalsBadgeCount();
     this.badgeGoals.hidden = claimableGoals === 0;
     this.badgeGoals.textContent = String(claimableGoals);
   }
@@ -280,6 +333,8 @@ export class UIController {
 
   private renderActivePanel(force: boolean): void {
     const s = this.engine.state;
+    const questSig = s.activeQuests.map((q) => `${q.uid}:${q.progress}`).join(',');
+    const catSig = Object.values(s.catLevels).join(',') + '|' + Object.values(s.catAccessories).join(',');
     const fp = [
       this.activeTab,
       this.activeBranch,
@@ -289,9 +344,14 @@ export class UIController {
       Math.floor(s.hearts),
       s.purchasedUpgrades.length,
       s.claimedAchievements.length,
+      s.unlockedAccessories.length,
+      s.collectedPostcards.length,
       s.stats.totalServed,
       s.stats.totalPets,
       s.stats.totalHarvests,
+      questSig,
+      catSig,
+      JSON.stringify(s.catCustomNames),
     ].join('|');
 
     if (!force && fp === this.lastPanelFingerprint) return;
@@ -304,7 +364,6 @@ export class UIController {
     } else if (this.activeTab === 'goals') {
       this.panelBody.innerHTML = this.buildGoalsHtml();
     } else {
-      // Preserve textarea content if user is pasting a save code
       const existingText =
         (document.getElementById('save-code-box') as HTMLTextAreaElement | null)?.value ?? '';
       this.panelBody.innerHTML = this.buildSaveHtml();
@@ -333,8 +392,8 @@ export class UIController {
     const branchNodes = UPGRADES.filter((u) => u.branch === this.activeBranch);
     const maxRow = Math.max(...branchNodes.map((n) => n.row));
     const graphH = (maxRow + 1) * 74 + 14;
-    const colX = (col: number) => 17 + col * 33; // percent
-    const rowY = (row: number) => 38 + row * 74; // px
+    const colX = (col: number) => 17 + col * 33;
+    const rowY = (row: number) => 38 + row * 74;
 
     const svgEdges = branchNodes
       .flatMap((node) =>
@@ -459,7 +518,40 @@ export class UIController {
     const catsHtml = CATS.map((cat) => {
       const unlocked =
         cat.unlockUpgradeId === null || this.engine.hasUpgrade(cat.unlockUpgradeId);
-      const pets = this.engine.state.catPetCounts[cat.id] ?? 0;
+      const displayName = this.engine.getCatDisplayName(cat.id);
+      const level = this.engine.getCatLevel(cat.id);
+      const xp = this.engine.state.catXp[cat.id] ?? 0;
+      const xpNeed = this.engine.getCatXpNeeded(level);
+      const xpPct = level >= 10 ? 100 : Math.min(100, Math.round((xp / xpNeed) * 100));
+      const feedCost = 3 + Math.floor(level / 2);
+      const canFeed = level < 10 && this.engine.state.hearts >= feedCost;
+      const equippedAcc = this.engine.state.catAccessories[cat.id] ?? 'none';
+
+      const accStrip = unlocked
+        ? `<div class="wardrobe-row" title="点击佩戴或解锁猫咪头饰">
+            ${CAT_ACCESSORIES.map((acc) => {
+              const owned = this.engine.state.unlockedAccessories.includes(acc.id);
+              const active = equippedAcc === acc.id;
+              const title = owned
+                ? `佩戴：${acc.name}`
+                : `解锁 ${acc.name}（${acc.heartCost} 💖）`;
+              return `
+                <button
+                  type="button"
+                  class="acc-chip ${active ? 'is-equipped' : owned ? '' : 'is-locked'}"
+                  title="${title}"
+                  data-action="equip-acc"
+                  data-cat="${cat.id}"
+                  data-acc="${acc.id}"
+                >
+                  <span>${acc.icon}</span>
+                  ${owned ? '' : `<small>${acc.heartCost}💖</small>`}
+                </button>
+              `;
+            }).join('')}
+          </div>`
+        : '';
+
       return `
         <article class="entry-card ${unlocked ? '' : 'is-locked'}">
           <div class="cat-swatch" style="background:${cat.primaryColor}; color:${cat.secondaryColor};">
@@ -467,19 +559,36 @@ export class UIController {
           </div>
           <div class="entry-main">
             <div class="entry-head">
-              <strong>${unlocked ? `${cat.name} · ${cat.title}` : '神秘小猫伙伴'}</strong>
-              <span class="entry-sub">${unlocked ? cat.breed : '未相遇'}</span>
+              <strong>${unlocked ? `${displayName} · Lv.${level}` : '神秘小猫伙伴'}</strong>
+              ${
+                unlocked
+                  ? `<button type="button" class="mini-link-btn" data-action="rename-cat" data-id="${cat.id}">✏️ 改名</button>`
+                  : `<span class="entry-sub">未相遇</span>`
+              }
             </div>
             <p class="entry-desc">${
               unlocked
-                ? `${cat.bio} 最爱：${cat.favorite}。`
+                ? `${cat.breed} · ${cat.title}。${cat.bio}`
                 : '在「升级树 → 猫咪伙伴」中点亮对应节点即可邀请加入猫咖。'
             }</p>
             ${
               unlocked
-                ? `<div class="entry-foot">
-                    <span class="pill-mini">💖 撸猫次数：${pets}</span>
-                    <button type="button" class="secondary-btn" data-action="pet-cat" data-id="${cat.id}">摸摸头</button>
+                ? `<div class="xp-bar-row">
+                    <div class="xp-track"><div class="xp-fill" style="width:${xpPct}%"></div></div>
+                    <span>${level >= 10 ? 'MAX' : `${xp}/${xpNeed}`}</span>
+                  </div>
+                  ${accStrip}
+                  <div class="entry-foot">
+                    <button type="button" class="secondary-btn" data-action="pet-cat" data-id="${cat.id}">摸摸头 💖</button>
+                    <button
+                      type="button"
+                      class="secondary-btn"
+                      data-action="feed-cat"
+                      data-id="${cat.id}"
+                      ${canFeed ? '' : 'disabled'}
+                    >
+                      ${level >= 10 ? '已满级 🌟' : `喂小鱼干 (${feedCost}💖)`}
+                    </button>
                   </div>`
                 : ''
             }
@@ -502,24 +611,70 @@ export class UIController {
               <span class="pill-mini">${unlocked ? `${formatNum(price)} 🪙` : rec.tag}</span>
             </div>
             <p class="entry-desc">${
-              unlocked
-                ? rec.description
-                : '升级「手艺烘焙」分支即可解锁这份人气配方。'
+              unlocked ? rec.description : '升级「手艺烘焙」分支即可解锁这份人气配方。'
             }</p>
           </div>
         </article>
       `;
     }).join('');
 
+    const collectedCount = this.engine.state.collectedPostcards.length;
+    const postcardsHtml = POSTCARDS.map((pc) => {
+      const has = this.engine.state.collectedPostcards.includes(pc.id);
+      return `
+        <article class="postcard-item ${has ? '' : 'is-locked'}">
+          <div class="postcard-banner" style="background:linear-gradient(135deg, ${pc.palette[0]}, ${pc.palette[1]});">
+            <span>${has ? pc.icon : '✉️'}</span>
+            <strong>${has ? pc.title : '未寄达的林间来信'}</strong>
+            <small>${has ? `来自 ${pc.sender}` : '接待林间贵宾解锁'}</small>
+          </div>
+          ${has ? `<p class="postcard-msg">“${pc.message}”</p>` : ''}
+        </article>
+      `;
+    }).join('');
+
+    const catBonusPct = Math.round((this.engine.getCatBonusMultiplier() - 1) * 100);
+
     return `
-      <h2 class="section-heading">猫咪员工档案 <small>${unlockedCats} / ${CATS.length}</small></h2>
+      <h2 class="section-heading">猫咪员工与换装 <small>${unlockedCats}/${CATS.length} · 羁绊加成 +${catBonusPct}%</small></h2>
       <div class="card-stack">${catsHtml}</div>
+      <h2 class="section-heading">林间明信片墙 <small>${collectedCount} / ${POSTCARDS.length}</small></h2>
+      <div class="card-stack">${postcardsHtml}</div>
       <h2 class="section-heading">森间饮品与甜点 <small>${unlockedRecipes} / ${RECIPES.length}</small></h2>
       <div class="card-stack">${recipesHtml}</div>
     `;
   }
 
   private buildGoalsHtml(): string {
+    const questsHtml = this.engine.state.activeQuests
+      .map((q) => {
+        const ready = q.progress >= q.target;
+        const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
+        return `
+          <article class="entry-card ${ready ? 'is-ready' : ''}">
+            <div class="detail-icon">${q.icon}</div>
+            <div class="entry-main">
+              <div class="entry-head">
+                <strong>${q.title}</strong>
+                <span class="entry-sub">${q.progress}/${q.target}</span>
+              </div>
+              <div class="xp-bar-row">
+                <div class="xp-track"><div class="xp-fill" style="width:${pct}%"></div></div>
+              </div>
+              <div class="entry-foot">
+                <span class="pill-mini">奖励：+${q.rewardCoins} 🪙 · +${q.rewardHearts} 💖</span>
+                ${
+                  ready
+                    ? `<button type="button" class="primary-btn" data-action="claim-quest" data-uid="${q.uid}">领取</button>`
+                    : ''
+                }
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
     const doneCount = this.engine.state.claimedAchievements.length;
     const listHtml = ACHIEVEMENTS.map((ach) => {
       const claimed = this.engine.state.claimedAchievements.includes(ach.id);
@@ -547,6 +702,8 @@ export class UIController {
     }).join('');
 
     return `
+      <h2 class="section-heading">今日小委托 <small>已完成 ${this.engine.state.questsCompleted} 份</small></h2>
+      <div class="card-stack">${questsHtml}</div>
       <h2 class="section-heading">林间经营里程碑 <small>${doneCount} / ${ACHIEVEMENTS.length}</small></h2>
       <div class="card-stack">${listHtml}</div>
     `;
@@ -570,12 +727,12 @@ export class UIController {
           <strong>${st.totalServed} 位</strong>
         </div>
         <div class="stat-tile">
-          <span>撸猫互动</span>
-          <strong>${st.totalPets} 次</strong>
+          <span>林间奇遇贵宾</span>
+          <strong>${st.totalSpecialGuests} 次</strong>
         </div>
         <div class="stat-tile">
-          <span>花园收获</span>
-          <strong>${st.totalHarvests} 次</strong>
+          <span>撸猫互动</span>
+          <strong>${st.totalPets} 次</strong>
         </div>
         <div class="stat-tile">
           <span>离线看店上限</span>
@@ -594,7 +751,7 @@ export class UIController {
 
       <section class="save-box">
         <h3>📦 存档码导出 / 导入</h3>
-        <p>粘贴此前导出的存档码即可恢复全部进度。</p>
+        <p>粘贴此前导出的存档码即可恢复全部进度（完全兼容旧版存档）。</p>
         <textarea id="save-code-box" class="save-textarea" placeholder="点击上方导出存档码，或在此粘贴存档码后点击导入…"></textarea>
         <div class="btn-row">
           <button type="button" class="secondary-btn" data-action="import-save">导入存档</button>

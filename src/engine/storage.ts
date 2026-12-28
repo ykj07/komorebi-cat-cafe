@@ -1,7 +1,10 @@
-import type { GameSaveState, PlotState } from '../types.ts';
+import { createQuest } from '../data/extras.ts';
+import type { CatAccessoryId, GameSaveState, PlotState, WeatherType } from '../types.ts';
 
 export const SAVE_STORAGE_KEY = 'komorebi_cat_cafe_save_v1';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+
+const VALID_WEATHERS: WeatherType[] = ['sunny', 'rainy', 'blossom', 'snowy'];
 
 export function createDefaultPlots(): PlotState[] {
   return [
@@ -12,34 +15,56 @@ export function createDefaultPlots(): PlotState[] {
   ];
 }
 
+export function createStarterQuests() {
+  const q1 = createQuest(101, 0, []);
+  const q2 = createQuest(102, 0, [q1.kind]);
+  const q3 = createQuest(103, 0, [q1.kind, q2.kind]);
+  return [q1, q2, q3];
+}
+
 export function createInitialSaveState(): GameSaveState {
   return {
     version: SAVE_VERSION,
     savedAt: Date.now(),
     coins: 20,
-    hearts: 5,
+    hearts: 6,
     dayCount: 1,
-    timeOfDay: 0.24, // Bright warm late morning on first load
+    timeOfDay: 0.24,
+    weather: 'sunny',
+    weatherTimer: 95,
     cozyMeter: 25,
     cozyRushRemaining: 0,
+    criticRushRemaining: 0,
     purchasedUpgrades: [],
     claimedAchievements: [],
+    unlockedAccessories: ['none', 'leaf'],
+    catAccessories: { mochi: 'leaf' },
+    catCustomNames: {},
+    catLevels: { mochi: 1 },
+    catXp: { mochi: 0 },
     catPetCounts: { mochi: 0 },
+    collectedPostcards: [],
+    activeQuests: createStarterQuests(),
+    questsCompleted: 0,
     plots: createDefaultPlots(),
     stats: {
       totalCoinsEarned: 20,
-      totalHeartsEarned: 5,
+      totalHeartsEarned: 6,
       totalServed: 0,
       totalHarvests: 0,
       totalPets: 0,
       totalFirefliesCaught: 0,
       totalBrewClicks: 0,
+      totalSpecialGuests: 0,
+      totalPhotosTaken: 0,
       playTimeSeconds: 0,
     },
     settings: {
       sfxEnabled: true,
       bgmEnabled: false,
+      rainAudioEnabled: true,
       lockedPhase: 'auto',
+      lockedWeather: 'auto',
     },
   };
 }
@@ -50,42 +75,85 @@ export function sanitizeSaveState(raw: unknown): GameSaveState | null {
   if (typeof data.coins !== 'number' || Number.isNaN(data.coins)) return null;
 
   const base = createInitialSaveState();
-  const plots = Array.isArray(data.plots) && data.plots.length === 4
-    ? data.plots.map((p, idx) => ({
-        index: idx,
-        crop: base.plots[idx].crop,
-        progress: typeof p?.progress === 'number' ? Math.max(0, Math.min(1, p.progress)) : 0,
-        unlocked: Boolean(p?.unlocked),
-        waterBoost: typeof p?.waterBoost === 'number' ? Math.max(0, p.waterBoost) : 0,
-      }))
-    : base.plots;
+  const plots =
+    Array.isArray(data.plots) && data.plots.length === 4
+      ? data.plots.map((p, idx) => ({
+          index: idx,
+          crop: base.plots[idx].crop,
+          progress: typeof p?.progress === 'number' ? Math.max(0, Math.min(1, p.progress)) : 0,
+          unlocked: Boolean(p?.unlocked),
+          waterBoost: typeof p?.waterBoost === 'number' ? Math.max(0, p.waterBoost) : 0,
+        }))
+      : base.plots;
 
-  // Ensure starter plots stay unlocked
   plots[0].unlocked = true;
   plots[1].unlocked = true;
+
+  const unlockedAcc = Array.isArray(data.unlockedAccessories)
+    ? Array.from(new Set<CatAccessoryId>(['none', 'leaf', ...data.unlockedAccessories]))
+    : base.unlockedAccessories;
+
+  const weather: WeatherType =
+    data.weather && VALID_WEATHERS.includes(data.weather) ? data.weather : 'sunny';
+
+  const activeQuests =
+    Array.isArray(data.activeQuests) && data.activeQuests.length > 0
+      ? data.activeQuests.slice(0, 3)
+      : base.activeQuests;
 
   return {
     version: SAVE_VERSION,
     savedAt: typeof data.savedAt === 'number' ? data.savedAt : Date.now(),
     coins: Math.max(0, data.coins),
-    hearts: typeof data.hearts === 'number' && !Number.isNaN(data.hearts) ? Math.max(0, data.hearts) : base.hearts,
+    hearts:
+      typeof data.hearts === 'number' && !Number.isNaN(data.hearts)
+        ? Math.max(0, data.hearts)
+        : base.hearts,
     dayCount: typeof data.dayCount === 'number' ? Math.max(1, Math.floor(data.dayCount)) : 1,
     timeOfDay:
       typeof data.timeOfDay === 'number' ? ((data.timeOfDay % 1) + 1) % 1 : base.timeOfDay,
+    weather,
+    weatherTimer:
+      typeof data.weatherTimer === 'number' ? Math.max(15, data.weatherTimer) : base.weatherTimer,
     cozyMeter:
       typeof data.cozyMeter === 'number' ? Math.max(0, Math.min(100, data.cozyMeter)) : 0,
     cozyRushRemaining:
       typeof data.cozyRushRemaining === 'number' ? Math.max(0, data.cozyRushRemaining) : 0,
+    criticRushRemaining:
+      typeof data.criticRushRemaining === 'number' ? Math.max(0, data.criticRushRemaining) : 0,
     purchasedUpgrades: Array.isArray(data.purchasedUpgrades)
       ? data.purchasedUpgrades.filter((x): x is string => typeof x === 'string')
       : [],
     claimedAchievements: Array.isArray(data.claimedAchievements)
       ? data.claimedAchievements.filter((x): x is string => typeof x === 'string')
       : [],
+    unlockedAccessories: unlockedAcc,
+    catAccessories:
+      data.catAccessories && typeof data.catAccessories === 'object'
+        ? { ...base.catAccessories, ...data.catAccessories }
+        : base.catAccessories,
+    catCustomNames:
+      data.catCustomNames && typeof data.catCustomNames === 'object'
+        ? { ...data.catCustomNames }
+        : {},
+    catLevels:
+      data.catLevels && typeof data.catLevels === 'object'
+        ? { ...base.catLevels, ...data.catLevels }
+        : base.catLevels,
+    catXp:
+      data.catXp && typeof data.catXp === 'object'
+        ? { ...base.catXp, ...data.catXp }
+        : base.catXp,
     catPetCounts:
       data.catPetCounts && typeof data.catPetCounts === 'object'
         ? { ...base.catPetCounts, ...data.catPetCounts }
         : base.catPetCounts,
+    collectedPostcards: Array.isArray(data.collectedPostcards)
+      ? data.collectedPostcards.filter((x): x is string => typeof x === 'string')
+      : [],
+    activeQuests,
+    questsCompleted:
+      typeof data.questsCompleted === 'number' ? Math.max(0, Math.floor(data.questsCompleted)) : 0,
     plots,
     stats: {
       ...base.stats,

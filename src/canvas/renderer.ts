@@ -1,4 +1,5 @@
 import { getCatById } from '../data/cats.ts';
+import { SPECIAL_GUESTS, WEATHER_META } from '../data/extras.ts';
 import { getRecipeById } from '../data/recipes.ts';
 import {
   COUNTER_ZONE,
@@ -8,7 +9,14 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../engine/game.ts';
-import type { CatEntity, CropType, TimePhase, VisitorEntity } from '../types.ts';
+import type {
+  CatAccessoryId,
+  CatEntity,
+  CropType,
+  SpecialGuestEntity,
+  TimePhase,
+  VisitorEntity,
+} from '../types.ts';
 
 interface SkyPalette {
   skyTop: string;
@@ -138,14 +146,21 @@ export class CanvasRenderer {
   }
 
   private isInteractiveAt(wx: number, wy: number): boolean {
+    if (
+      this.engine.specialGuest &&
+      this.engine.specialGuest.state === 'waiting' &&
+      Math.hypot(wx - this.engine.specialGuest.x, wy - (this.engine.specialGuest.y - 28)) <= 56
+    ) {
+      return true;
+    }
     for (const col of this.engine.collectibles) {
-      if (Math.hypot(wx - col.x, wy - col.y) <= 36) return true;
+      if (Math.hypot(wx - col.x, wy - col.y) <= 38) return true;
     }
     for (const cat of this.engine.cats) {
-      if (Math.hypot(wx - cat.x, wy - (cat.y - 14)) <= 42) return true;
+      if (Math.hypot(wx - cat.x, wy - (cat.y - 14)) <= 44) return true;
     }
     for (const v of this.engine.visitors) {
-      if (v.state === 'waiting' && Math.hypot(wx - v.x, wy - (v.y - 26)) <= 48) return true;
+      if (v.state === 'waiting' && Math.hypot(wx - v.x, wy - (v.y - 26)) <= 50) return true;
     }
     for (let i = 0; i < this.engine.state.plots.length; i++) {
       if (!this.engine.state.plots[i].unlocked) continue;
@@ -161,6 +176,70 @@ export class CanvasRenderer {
       return true;
     }
     return false;
+  }
+
+  public capturePolaroidDataUrl(): string {
+    const out = document.createElement('canvas');
+    const padX = 44;
+    const padTop = 44;
+    const padBottom = 112;
+    const photoW = 960;
+    const photoH = 624;
+    out.width = photoW + padX * 2;
+    out.height = photoH + padTop + padBottom;
+
+    const octx = out.getContext('2d');
+    if (!octx) return this.canvas.toDataURL('image/png');
+
+    // Warm cream Polaroid paper frame
+    octx.fillStyle = '#fcf8ef';
+    octx.fillRect(0, 0, out.width, out.height);
+
+    // Subtle film border shadow
+    octx.strokeStyle = '#e5dac7';
+    octx.lineWidth = 4;
+    octx.strokeRect(padX - 2, padTop - 2, photoW + 4, photoH + 4);
+
+    // Draw live café canvas centered into photo frame
+    const srcAspect = this.canvas.width / Math.max(1, this.canvas.height);
+    const dstAspect = photoW / photoH;
+    let sx = 0;
+    let sy = 0;
+    let sw = this.canvas.width;
+    let sh = this.canvas.height;
+    if (srcAspect > dstAspect) {
+      sw = this.canvas.height * dstAspect;
+      sx = (this.canvas.width - sw) * 0.5;
+    } else {
+      sh = this.canvas.width / dstAspect;
+      sy = (this.canvas.height - sh) * 0.5;
+    }
+    octx.drawImage(this.canvas, sx, sy, sw, sh, padX, padTop, photoW, photoH);
+
+    // Polaroid handwritten caption & stamp
+    const wMeta = WEATHER_META[this.engine.getWeather()];
+    const today = new Date().toLocaleDateString('zh-CN');
+    octx.fillStyle = '#5a3d28';
+    octx.font = '700 26px "Noto Serif SC", Georgia, serif';
+    octx.textAlign = 'left';
+    octx.fillText(
+      `森间猫咖 · 第 ${this.engine.state.dayCount} 天 ${wMeta.icon} ${wMeta.name}`,
+      padX + 6,
+      padTop + photoH + 54,
+    );
+
+    octx.fillStyle = '#9a806b';
+    octx.font = '500 18px "Noto Sans SC", sans-serif';
+    octx.fillText(
+      `已招待 ${this.engine.state.stats.totalServed} 位森林访客 · ${this.engine.cats.length} 只猫咪营业中`,
+      padX + 6,
+      padTop + photoH + 86,
+    );
+
+    octx.textAlign = 'right';
+    octx.fillText(`KOMOREBI CAFÉ · ${today}`, padX + photoW - 6, padTop + photoH + 68);
+
+    return out.toDataURL('image/png');
   }
 
   public render(dt: number): void {
@@ -209,7 +288,7 @@ export class CanvasRenderer {
     // 6. Main Wooden Café Cabin & Serving Counter
     this.drawCafeCabin(ctx, pal);
 
-    // 7. Depth-sorted Patio Tables, Visitors & Cats
+    // 7. Depth-sorted Patio Tables, Visitors, VIP Guests & Cats
     this.drawDepthSortedScene(ctx);
 
     // 8. Hanging Rattan Lanterns across the upper yard
@@ -217,14 +296,15 @@ export class CanvasRenderer {
       this.drawLanternString(ctx, pal.isDark);
     }
 
-    // 9. Collectibles (Fireflies & Sakura Petals)
+    // 9. Collectibles (Fireflies, Sakura Petals & Snowflakes)
     this.drawCollectibles(ctx);
 
     // 10. Particles & floating texts
     this.drawParticles(ctx);
+    this.drawWeatherForeground(ctx);
     this.drawFloatingTexts(ctx);
 
-    // 11. Subtle warm sunlight rays or cozy night atmosphere glaze
+    // 11. Subtle warm sunlight rays, weather tint, or shutter flash
     this.drawAtmosphereOverlay(ctx, phase, pal);
 
     ctx.restore();
@@ -1039,6 +1119,15 @@ export class CanvasRenderer {
       });
     }
 
+    // VIP Special Guest
+    if (this.engine.specialGuest) {
+      const g = this.engine.specialGuest;
+      items.push({
+        y: g.y,
+        draw: () => this.drawSpecialGuest(ctx, g),
+      });
+    }
+
     items.sort((a, b) => a.y - b.y);
     for (const item of items) {
       item.draw();
@@ -1115,7 +1204,8 @@ export class CanvasRenderer {
     }
 
     ctx.save();
-    ctx.scale(cat.facing, 1);
+    const sq = Math.sin(cat.squash * Math.PI);
+    ctx.scale(cat.facing * (1 + sq * 0.22), 1 - sq * 0.16);
 
     // Wagging tail
     const tailWag = Math.sin(this.elapsed * (cat.state === 'happy' ? 12 : 3.5)) * 7;
@@ -1251,17 +1341,26 @@ export class CanvasRenderer {
     ctx.arc(10, -12, 1.8, 0, Math.PI * 2);
     ctx.fill();
 
+    // Equipped Head Accessory!
+    const acc = this.engine.state.catAccessories[cat.id] ?? 'none';
+    if (acc !== 'none') {
+      this.drawCatAccessory(ctx, acc);
+    }
+
     ctx.restore();
 
     // Name pill on hover
+    const displayName = this.engine.getCatDisplayName(cat.id);
     if (isHovered && !cat.speechText) {
+      ctx.font = '700 11px "Noto Sans SC", sans-serif';
+      const label = `摸摸${displayName} 💖`;
+      const pillW = Math.max(76, ctx.measureText(label).width + 20);
       ctx.fillStyle = 'rgba(255, 250, 240, 0.94)';
-      this.roundRect(ctx, -38, -58, 76, 22, 11);
+      this.roundRect(ctx, -pillW / 2, -62, pillW, 22, 11);
       ctx.fill();
       ctx.fillStyle = '#734a2d';
-      ctx.font = '700 11px "Noto Sans SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`摸摸${def.name} 💖`, 0, -43);
+      ctx.fillText(label, 0, -47);
     }
 
     // Sleeping Zzz
@@ -1278,14 +1377,264 @@ export class CanvasRenderer {
       ctx.font = '600 12px "Noto Sans SC", sans-serif';
       const w = Math.max(76, ctx.measureText(cat.speechText).width + 22);
       ctx.fillStyle = 'rgba(255, 252, 245, 0.96)';
-      this.roundRect(ctx, -w / 2, -68, w, 26, 13);
+      this.roundRect(ctx, -w / 2, -72, w, 26, 13);
       ctx.fill();
       ctx.strokeStyle = '#e6c6a3';
       ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.fillStyle = '#6c4428';
       ctx.textAlign = 'center';
-      ctx.fillText(cat.speechText, 0, -51);
+      ctx.fillText(cat.speechText, 0, -55);
+    }
+
+    ctx.restore();
+  }
+
+  private drawCatAccessory(ctx: CanvasRenderingContext2D, acc: CatAccessoryId): void {
+    ctx.save();
+    ctx.translate(9, -31);
+
+    if (acc === 'leaf') {
+      ctx.strokeStyle = '#4e8a4e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 2);
+      ctx.quadraticCurveTo(2, -5, 7, -8);
+      ctx.stroke();
+      ctx.fillStyle = '#7bc46a';
+      ctx.beginPath();
+      ctx.ellipse(5, -7, 6.5, 3.6, -0.45, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (acc === 'ribbon') {
+      ctx.fillStyle = '#eb6b7f';
+      ctx.beginPath();
+      ctx.ellipse(-5, -1, 5.5, 3.6, -0.3, 0, Math.PI * 2);
+      ctx.ellipse(5, -1, 5.5, 3.6, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffd1dc';
+      ctx.beginPath();
+      ctx.arc(0, -1, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (acc === 'beret') {
+      ctx.fillStyle = '#9e5435';
+      ctx.beginPath();
+      ctx.ellipse(-1, -1, 13, 5.8, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6c3620';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-2, -6);
+      ctx.lineTo(-4, -10);
+      ctx.stroke();
+    } else if (acc === 'chef') {
+      ctx.fillStyle = '#fffdf8';
+      ctx.strokeStyle = '#dfd6c8';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(-5, -8, 6, 0, Math.PI * 2);
+      ctx.arc(0, -11, 7, 0, Math.PI * 2);
+      ctx.arc(5, -8, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(-8, -6, 16, 7);
+      ctx.strokeRect(-8, -6, 16, 7);
+    } else if (acc === 'flower') {
+      ctx.translate(6, 2);
+      ctx.fillStyle = '#f8a8c0';
+      for (let i = 0; i < 5; i++) {
+        const ang = (Math.PI * 2 * i) / 5;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * 4, Math.sin(ang) * 4, 3.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffe37a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (acc === 'crown') {
+      ctx.fillStyle = '#f5c249';
+      ctx.strokeStyle = '#c48d1e';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-8, 1);
+      ctx.lineTo(-9, -9);
+      ctx.lineTo(-3, -4);
+      ctx.lineTo(0, -11);
+      ctx.lineTo(3, -4);
+      ctx.lineTo(9, -9);
+      ctx.lineTo(8, 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e85a6b';
+      ctx.beginPath();
+      ctx.arc(0, -3, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawSpecialGuest(ctx: CanvasRenderingContext2D, g: SpecialGuestEntity): void {
+    const def = SPECIAL_GUESTS[g.id];
+    const bob =
+      g.state !== 'waiting'
+        ? Math.abs(Math.sin(g.walkPhase)) * 6
+        : Math.sin(this.elapsed * 3) * 2;
+    const isHovered =
+      g.state === 'waiting' && Math.hypot(this.hoverWorldX - g.x, this.hoverWorldY - (g.y - 28)) <= 56;
+
+    ctx.save();
+    ctx.translate(g.x, g.y - g.bounceY - bob);
+
+    // Warm golden aura around VIP guest
+    if (g.state === 'waiting') {
+      const aura = ctx.createRadialGradient(0, -24, 6, 0, -24, 52);
+      aura.addColorStop(0, 'rgba(255, 224, 128, 0.45)');
+      aura.addColorStop(1, 'rgba(255, 224, 128, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, -24, 52, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Shadow
+    ctx.fillStyle = 'rgba(38, 30, 22, 0.2)';
+    ctx.beginPath();
+    ctx.ellipse(0, 8 + g.bounceY + bob, 22, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isHovered) {
+      ctx.strokeStyle = '#ffe58a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, -24, 36, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    if (g.id === 'owl_poet') {
+      // Snowy Owl Poet with top hat & golden glasses
+      ctx.fillStyle = '#485a73';
+      this.roundRect(ctx, -18, -26, 36, 30, 14);
+      ctx.fill();
+      ctx.fillStyle = '#f8f5ee';
+      ctx.beginPath();
+      ctx.arc(0, -37, 17, 0, Math.PI * 2);
+      ctx.fill();
+      // Top hat
+      ctx.fillStyle = '#332f3a';
+      ctx.fillRect(-14, -55, 28, 4);
+      ctx.fillRect(-9, -69, 18, 15);
+      ctx.fillStyle = '#d89b44';
+      ctx.fillRect(-9, -58, 18, 3);
+      // Glasses & beak
+      ctx.strokeStyle = '#d49a38';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(-6, -37, 4.5, 0, Math.PI * 2);
+      ctx.arc(6, -37, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#e5a23c';
+      ctx.beginPath();
+      ctx.moveTo(-3, -33);
+      ctx.lineTo(3, -33);
+      ctx.lineTo(0, -28);
+      ctx.closePath();
+      ctx.fill();
+    } else if (g.id === 'deer_postman') {
+      // Fawn Deer Postman with antlers & green cap
+      ctx.fillStyle = '#4b825a';
+      this.roundRect(ctx, -17, -26, 34, 30, 12);
+      ctx.fill();
+      // Mail satchel strap
+      ctx.strokeStyle = '#8b5732';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-12, -24);
+      ctx.lineTo(13, -4);
+      ctx.stroke();
+      // Head
+      ctx.fillStyle = '#d39762';
+      ctx.beginPath();
+      ctx.arc(0, -37, 16, 0, Math.PI * 2);
+      ctx.fill();
+      // Little antlers
+      ctx.strokeStyle = '#734b2f';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-7, -50);
+      ctx.lineTo(-13, -64);
+      ctx.moveTo(-10, -58);
+      ctx.lineTo(-5, -63);
+      ctx.moveTo(7, -50);
+      ctx.lineTo(13, -64);
+      ctx.moveTo(10, -58);
+      ctx.lineTo(5, -63);
+      ctx.stroke();
+      // Postman cap
+      ctx.fillStyle = '#3f734e';
+      ctx.beginPath();
+      ctx.arc(0, -49, 10, Math.PI, 0);
+      ctx.fill();
+      ctx.fillRect(-11, -50, 22, 3);
+      // Eyes & white spots
+      ctx.fillStyle = '#2d2118';
+      ctx.beginPath();
+      ctx.arc(-5.5, -36, 2.3, 0, Math.PI * 2);
+      ctx.arc(5.5, -36, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Raccoon Food Critic with red bow tie
+      ctx.fillStyle = '#6f6b69';
+      this.roundRect(ctx, -17, -26, 34, 30, 13);
+      ctx.fill();
+      // Red bowtie
+      ctx.fillStyle = '#d94d4d';
+      ctx.beginPath();
+      ctx.moveTo(0, -21);
+      ctx.lineTo(-8, -25);
+      ctx.lineTo(-8, -17);
+      ctx.closePath();
+      ctx.moveTo(0, -21);
+      ctx.lineTo(8, -25);
+      ctx.lineTo(8, -17);
+      ctx.closePath();
+      ctx.fill();
+      // Head + raccoon mask
+      ctx.fillStyle = '#9c9691';
+      ctx.beginPath();
+      ctx.arc(0, -37, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3a3635';
+      ctx.beginPath();
+      ctx.ellipse(-6, -37, 6.5, 4.5, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(6, -37, 6.5, 4.5, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-6, -37, 2, 0, Math.PI * 2);
+      ctx.arc(6, -37, 2, 0, Math.PI * 2);
+      ctx.fill();
+      // Rounded ears
+      ctx.fillStyle = '#736e6a';
+      ctx.beginPath();
+      ctx.arc(-12, -49, 5.5, 0, Math.PI * 2);
+      ctx.arc(12, -49, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Glowing VIP interaction pill above head
+    if (g.state === 'waiting') {
+      const pulse = Math.sin(this.elapsed * 5.5) * 3;
+      ctx.fillStyle = '#fff9e6';
+      this.roundRect(ctx, -52, -98 + pulse, 104, 26, 13);
+      ctx.fill();
+      ctx.strokeStyle = '#e5a432';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#8b4e16';
+      ctx.font = '700 12px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`点我接待 ${def.icon}`, 0, -81 + pulse);
     }
 
     ctx.restore();
@@ -1497,6 +1846,25 @@ export class CanvasRenderer {
         ctx.beginPath();
         ctx.arc(0, 0, 5, 0, Math.PI * 2);
         ctx.fill();
+      } else if (c.kind === 'snowflake') {
+        ctx.rotate(this.elapsed * 1.2 + c.phase);
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        glow.addColorStop(0, 'rgba(210, 240, 255, 0.85)');
+        glow.addColorStop(1, 'rgba(210, 240, 255, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        for (let arm = 0; arm < 3; arm++) {
+          ctx.rotate(Math.PI / 3);
+          ctx.beginPath();
+          ctx.moveTo(-8, 0);
+          ctx.lineTo(8, 0);
+          ctx.stroke();
+        }
       } else {
         // Drifting glowing sakura petal
         ctx.rotate(Math.sin(c.phase) * 0.8);
@@ -1542,12 +1910,58 @@ export class CanvasRenderer {
         ctx.beginPath();
         ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'ripple') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size, p.size * 0.36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'snow') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.75, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         ctx.fillStyle = p.color;
         ctx.beginPath();
         ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+  }
+
+  private drawWeatherForeground(ctx: CanvasRenderingContext2D): void {
+    const weather = this.engine.getWeather();
+    if (weather === 'rainy') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(218, 238, 255, 0.38)';
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 64; i++) {
+        const seedX = (i * 97) % (WORLD_WIDTH + 200);
+        const speed = 520 + (i % 5) * 65;
+        const ry = ((this.elapsed * speed + i * 73) % (WORLD_HEIGHT + 240)) - 120;
+        const rx = seedX - ry * 0.16;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 4, ry + 18);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (weather === 'snowy') {
+      // Soft snowy cap along the café roof ridge
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+      ctx.beginPath();
+      ctx.moveTo(522, 152);
+      ctx.lineTo(862, 152);
+      ctx.quadraticCurveTo(855, 166, 835, 162);
+      ctx.quadraticCurveTo(780, 170, 725, 160);
+      ctx.quadraticCurveTo(660, 168, 595, 160);
+      ctx.quadraticCurveTo(548, 168, 522, 152);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
   }
@@ -1572,8 +1986,10 @@ export class CanvasRenderer {
     phase: TimePhase,
     pal: SkyPalette,
   ): void {
-    // Sunbeams (Komorebi!) during morning & afternoon
-    if (phase === 'morning' || phase === 'afternoon') {
+    const weather = this.engine.getWeather();
+
+    // Sunbeams (Komorebi!) during sunny/blossom morning & afternoon
+    if ((phase === 'morning' || phase === 'afternoon') && weather !== 'rainy') {
       ctx.save();
       const beamGrad = ctx.createLinearGradient(160, 0, 680, 650);
       beamGrad.addColorStop(0, 'rgba(255, 248, 212, 0.17)');
@@ -1589,9 +2005,18 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
-    // Cozy Rush golden shimmer border inside canvas
-    if (this.engine.state.cozyRushRemaining > 0) {
-      const pulse = 0.14 + 0.08 * Math.sin(this.elapsed * 5);
+    // Subtle weather atmospheric glaze
+    if (weather === 'rainy') {
+      ctx.fillStyle = 'rgba(72, 102, 130, 0.14)';
+      ctx.fillRect(-800, -800, WORLD_WIDTH + 1600, WORLD_HEIGHT + 1600);
+    } else if (weather === 'snowy') {
+      ctx.fillStyle = 'rgba(218, 236, 255, 0.1)';
+      ctx.fillRect(-800, -800, WORLD_WIDTH + 1600, WORLD_HEIGHT + 1600);
+    }
+
+    // Cozy Rush or Critic Rush golden shimmer
+    if (this.engine.state.cozyRushRemaining > 0 || this.engine.state.criticRushRemaining > 0) {
+      const pulse = 0.12 + 0.07 * Math.sin(this.elapsed * 5);
       ctx.fillStyle = `rgba(255, 215, 115, ${pulse})`;
       ctx.fillRect(-800, -800, WORLD_WIDTH + 1600, WORLD_HEIGHT + 1600);
     }
@@ -1599,6 +2024,12 @@ export class CanvasRenderer {
     // Ambient phase tint
     ctx.fillStyle = pal.ambientOverlay;
     ctx.fillRect(-800, -800, WORLD_WIDTH + 1600, WORLD_HEIGHT + 1600);
+
+    // Polaroid shutter flash!
+    if (this.engine.photoFlash > 0) {
+      ctx.fillStyle = `rgba(255, 252, 245, ${this.engine.photoFlash * 0.78})`;
+      ctx.fillRect(-800, -800, WORLD_WIDTH + 1600, WORLD_HEIGHT + 1600);
+    }
   }
 
   private roundRect(

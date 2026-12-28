@@ -1,18 +1,30 @@
 import { ACHIEVEMENTS } from '../data/achievements.ts';
 import { CATS, getCatById } from '../data/cats.ts';
+import {
+  CAT_ACCESSORIES,
+  POSTCARDS,
+  SPECIAL_GUESTS,
+  WEATHER_META,
+  createQuest,
+} from '../data/extras.ts';
 import { RECIPES, getRecipeById } from '../data/recipes.ts';
 import { UPGRADES, getUpgradeById } from '../data/upgrades.ts';
 import type {
   AmbientCollectible,
+  CatAccessoryId,
   CatEntity,
   CropType,
   FloatingText,
   GameSaveState,
   OfflineRewardReport,
   Particle,
+  QuestKind,
+  SpecialGuestEntity,
+  SpecialGuestId,
   TimePhase,
   VisitorEntity,
   VisitorSpecies,
+  WeatherType,
 } from '../types.ts';
 import { AudioEngine } from './audio.ts';
 import {
@@ -51,6 +63,8 @@ const VISITOR_NAMES: Record<VisitorSpecies, string[]> = {
 };
 
 const VISITOR_SPECIES: VisitorSpecies[] = ['shiba', 'fox', 'bunny', 'bear', 'owl'];
+const WEATHER_CYCLE: WeatherType[] = ['sunny', 'rainy', 'blossom', 'snowy'];
+const SPECIAL_GUEST_IDS: SpecialGuestId[] = ['owl_poet', 'deer_postman', 'raccoon_critic'];
 
 export interface ToastMessage {
   id: number;
@@ -65,21 +79,25 @@ export class GameEngine {
 
   public cats: CatEntity[] = [];
   public visitors: VisitorEntity[] = [];
+  public specialGuest: SpecialGuestEntity | null = null;
   public floatingTexts: FloatingText[] = [];
   public particles: Particle[] = [];
   public collectibles: AmbientCollectible[] = [];
 
   public counterBounce = 0;
   public sprinklerPulse = 0;
+  public photoFlash = 0;
   public offlineReport: OfflineRewardReport | null = null;
   public pendingToasts: ToastMessage[] = [];
 
   private nextUid = 1;
   private visitorSpawnTimer = 1.6;
+  private specialGuestTimer = 22;
   private autoBakeTimer = 0;
   private sprinklerTimer = 0;
-  private collectibleTimer = 3.2;
+  private collectibleTimer = 3.0;
   private steamTimer = 0;
+  private weatherParticleTimer = 0;
   private saveTimer = 0;
   private listeners: Array<() => void> = [];
 
@@ -96,6 +114,8 @@ export class GameEngine {
 
     this.audio.setSfxEnabled(this.state.settings.sfxEnabled);
     this.audio.setBgmEnabled(this.state.settings.bgmEnabled);
+    this.audio.setRainAudioEnabled(this.state.settings.rainAudioEnabled);
+    this.audio.setWeatherRaining(this.getWeather() === 'rainy');
     this.syncCatEntities();
   }
 
@@ -126,6 +146,31 @@ export class GameEngine {
 
   public hasUpgrade(id: string): boolean {
     return this.state.purchasedUpgrades.includes(id);
+  }
+
+  public getCatDisplayName(catId: string): string {
+    const custom = this.state.catCustomNames[catId]?.trim();
+    if (custom) return custom;
+    return getCatById(catId)?.name ?? catId;
+  }
+
+  public getCatLevel(catId: string): number {
+    return Math.max(1, this.state.catLevels[catId] ?? 1);
+  }
+
+  public getCatXpNeeded(level: number): number {
+    return 18 + (level - 1) * 14;
+  }
+
+  public getCatBonusMultiplier(): number {
+    let totalBonusLevels = 0;
+    for (const c of CATS) {
+      const unlocked = c.unlockUpgradeId === null || this.hasUpgrade(c.unlockUpgradeId);
+      if (unlocked) {
+        totalBonusLevels += Math.max(0, this.getCatLevel(c.id) - 1);
+      }
+    }
+    return 1 + totalBonusLevels * 0.06;
   }
 
   public canUnlockUpgrade(id: string): {
@@ -161,8 +206,15 @@ export class GameEngine {
     return 'night';
   }
 
+  public getWeather(): WeatherType {
+    if (this.state.settings.lockedWeather !== 'auto') {
+      return this.state.settings.lockedWeather;
+    }
+    return this.state.weather;
+  }
+
   public getGlobalMultiplier(): number {
-    let mult = 1;
+    let mult = this.getCatBonusMultiplier();
     if (this.hasUpgrade('decor_lanterns')) mult *= 1.3;
     if (this.hasUpgrade('decor_fountain')) mult *= 1.5;
     if (this.hasUpgrade('cat_soot')) mult *= 1.6;
@@ -172,8 +224,15 @@ export class GameEngine {
       mult *= 1.8;
     }
 
+    if (this.getWeather() === 'snowy') {
+      mult *= 1.25;
+    }
+
     if (this.state.cozyRushRemaining > 0) {
       mult *= this.hasUpgrade('decor_vinyl') ? 1.8 : 1.5;
+    }
+    if (this.state.criticRushRemaining > 0) {
+      mult *= 2.0;
     }
     return mult;
   }
@@ -224,20 +283,17 @@ export class GameEngine {
     const visitInterval = this.hasUpgrade('cat_dango') ? 4.4 : 6.8;
     const customerCps = avgPrice / visitInterval;
 
-    // Mochi auto-brew passive contribution
     const mochiRate = this.hasUpgrade('cat_mochi_treat') ? 2.8 : 1.4;
     const mochiCps = (this.getBrewClickValue() * 0.45 * mochiRate) / 3.2;
 
-    // Cloud passive baker contribution
-    const cloudCps = this.hasUpgrade('cat_cloud')
-      ? 9 * this.getGlobalMultiplier()
-      : 0;
+    const cloudCps = this.hasUpgrade('cat_cloud') ? 9 * this.getGlobalMultiplier() : 0;
 
-    // Oreo auto-garden contribution
     let gardenCps = 0;
     if (this.hasUpgrade('cat_oreo')) {
+      const weatherMult = this.getWeather() === 'rainy' ? 1.6 : 1;
       const growthSpeed =
         0.075 *
+        weatherMult *
         (this.hasUpgrade('garden_watering') ? 1.45 : 1) *
         (this.hasUpgrade('garden_sprinkler') ? 1.4 : 1);
       for (const plot of this.state.plots) {
@@ -306,10 +362,128 @@ export class GameEngine {
     this.spawnFloatingText(680, 290, `解锁 ${def.name}！`, '#d97736', 1.25);
     this.spawnBurst(680, 320, 'sparkle', 18, '#f7c96b');
     this.pushToast(def.icon, `已解锁：${def.name}`, def.effectTag);
-    this.checkAchievements();
     this.saveNow();
     this.notify();
     return true;
+  }
+
+  public buyOrEquipAccessory(catId: string, accId: CatAccessoryId): boolean {
+    const acc = CAT_ACCESSORIES.find((a) => a.id === accId);
+    if (!acc) return false;
+
+    if (!this.state.unlockedAccessories.includes(accId)) {
+      if (this.state.hearts < acc.heartCost) return false;
+      this.state.hearts -= acc.heartCost;
+      this.state.unlockedAccessories.push(accId);
+      this.audio.playUpgrade();
+      this.pushToast(acc.icon, `解锁头饰：${acc.name}`, '现在所有猫咪都可以自由佩戴啦！');
+    } else {
+      this.audio.playSparkle();
+    }
+
+    this.state.catAccessories[catId] = accId;
+    const entity = this.cats.find((c) => c.id === catId);
+    if (entity) {
+      entity.bounceY = 14;
+      entity.squash = 0.28;
+      entity.speechText = accId === 'none' ? '轻装上阵喵~' : `喜欢我的${acc.name}吗？`;
+      entity.speechTimer = 2.6;
+      this.spawnBurst(entity.x, entity.y - 28, 'sparkle', 8, '#f7c96b');
+    }
+    this.saveNow();
+    this.notify();
+    return true;
+  }
+
+  public feedCatTreat(catId: string): boolean {
+    const level = this.getCatLevel(catId);
+    if (level >= 10) return false;
+    const heartCost = 3 + Math.floor(level / 2);
+    if (this.state.hearts < heartCost) return false;
+
+    this.state.hearts -= heartCost;
+    this.addCatXp(catId, 16);
+    const entity = this.cats.find((c) => c.id === catId);
+    if (entity) {
+      entity.state = 'happy';
+      entity.stateTimer = 2.4;
+      entity.bounceY = 16;
+      entity.squash = 0.35;
+      entity.speechText = '小鱼干太香啦 🐟💖';
+      entity.speechTimer = 2.8;
+      this.spawnBurst(entity.x, entity.y - 26, 'heart', 9, '#f0717a');
+    }
+    this.audio.playPurr();
+    this.saveNow();
+    this.notify();
+    return true;
+  }
+
+  public renameCat(catId: string, newName: string): void {
+    const cleaned = newName.trim().slice(0, 8);
+    if (cleaned) {
+      this.state.catCustomNames[catId] = cleaned;
+    } else {
+      delete this.state.catCustomNames[catId];
+    }
+    this.saveNow();
+    this.notify();
+  }
+
+  private addCatXp(catId: string, amount: number): void {
+    const level = this.getCatLevel(catId);
+    if (level >= 10) return;
+    let xp = (this.state.catXp[catId] ?? 0) + amount;
+    let curLevel = level;
+    while (curLevel < 10 && xp >= this.getCatXpNeeded(curLevel)) {
+      xp -= this.getCatXpNeeded(curLevel);
+      curLevel += 1;
+      const name = this.getCatDisplayName(catId);
+      this.audio.playUpgrade();
+      this.pushToast('🌟', `${name} 升至 Lv.${curLevel}！`, '全店收益永久 +6%');
+    }
+    this.state.catLevels[catId] = curLevel;
+    this.state.catXp[catId] = curLevel >= 10 ? 0 : xp;
+  }
+
+  public claimQuest(uid: number): boolean {
+    const idx = this.state.activeQuests.findIndex((q) => q.uid === uid);
+    if (idx === -1) return false;
+    const q = this.state.activeQuests[idx];
+    if (q.progress < q.target) return false;
+
+    this.addCoins(q.rewardCoins);
+    this.addHearts(q.rewardHearts);
+    this.state.questsCompleted += 1;
+    this.audio.playUpgrade();
+    this.pushToast(
+      q.icon,
+      `委托完成：${q.title}`,
+      `获得 +${q.rewardCoins} 🪙 · +${q.rewardHearts} 💖`,
+    );
+
+    const otherKinds = this.state.activeQuests
+      .filter((x) => x.uid !== uid)
+      .map((x) => x.kind);
+    this.state.activeQuests[idx] = createQuest(
+      Date.now() + Math.floor(Math.random() * 1000),
+      this.state.questsCompleted,
+      otherKinds,
+    );
+    this.saveNow();
+    this.notify();
+    return true;
+  }
+
+  private advanceQuest(kind: QuestKind, delta = 1): void {
+    let changed = false;
+    for (const q of this.state.activeQuests) {
+      if (q.kind === kind && q.progress < q.target) {
+        q.progress = Math.min(q.target, q.progress + delta);
+        changed = true;
+      }
+    }
+    if (changed) this.notify();
   }
 
   public claimAchievement(id: string): boolean {
@@ -331,10 +505,12 @@ export class GameEngine {
     return true;
   }
 
-  public getClaimableAchievementCount(): number {
-    return ACHIEVEMENTS.filter(
+  public getClaimableGoalsBadgeCount(): number {
+    const achReady = ACHIEVEMENTS.filter(
       (a) => !this.state.claimedAchievements.includes(a.id) && a.check(this.state),
     ).length;
+    const questReady = this.state.activeQuests.filter((q) => q.progress >= q.target).length;
+    return achReady + questReady;
   }
 
   public getAvailableUpgradeCount(): number {
@@ -363,6 +539,31 @@ export class GameEngine {
     this.notify();
   }
 
+  public cycleWeatherLock(): void {
+    const order: Array<WeatherType | 'auto'> = ['auto', 'sunny', 'rainy', 'blossom', 'snowy'];
+    const idx = order.indexOf(this.state.settings.lockedWeather);
+    this.state.settings.lockedWeather = order[(idx + 1) % order.length];
+    const w = this.getWeather();
+    this.audio.setWeatherRaining(w === 'rainy');
+    const meta = WEATHER_META[w];
+    this.pushToast(
+      meta.icon,
+      this.state.settings.lockedWeather === 'auto' ? `天气：自然轮换（${meta.name}）` : `天气定格：${meta.name}`,
+      meta.bonusText,
+    );
+    this.saveNow();
+    this.notify();
+  }
+
+  public recordPhotoTaken(): void {
+    this.photoFlash = 1;
+    this.state.stats.totalPhotosTaken += 1;
+    this.audio.playShutter();
+    this.pushToast('📸', '拍立得留念已保存！', '已定格此刻温柔的猫咖时光');
+    this.saveNow();
+    this.notify();
+  }
+
   public saveNow(): void {
     persistSaveToStorage(this.state);
   }
@@ -378,8 +579,10 @@ export class GameEngine {
     this.syncPlotsWithUpgrades();
     this.syncCatEntities();
     this.visitors = [];
+    this.specialGuest = null;
     this.audio.setSfxEnabled(this.state.settings.sfxEnabled);
     this.audio.setBgmEnabled(this.state.settings.bgmEnabled);
+    this.audio.setWeatherRaining(this.getWeather() === 'rainy');
     this.saveNow();
     this.pushToast('📦', '存档导入成功', '欢迎回到你的森间猫咖！');
     this.notify();
@@ -390,12 +593,14 @@ export class GameEngine {
     clearSaveStorage();
     this.state = createInitialSaveState();
     this.visitors = [];
+    this.specialGuest = null;
     this.collectibles = [];
     this.floatingTexts = [];
     this.particles = [];
     this.syncCatEntities();
     this.audio.setSfxEnabled(this.state.settings.sfxEnabled);
     this.audio.setBgmEnabled(this.state.settings.bgmEnabled);
+    this.audio.setWeatherRaining(false);
     this.saveNow();
     this.pushToast('🌱', '已开启新的日光篇章', '年糕店长已就位，欢迎重新开店！');
     this.notify();
@@ -411,11 +616,21 @@ export class GameEngine {
   public handleWorldClick(wx: number, wy: number): void {
     this.audio.unlock();
 
-    // 1. Check floating collectibles (fireflies / sakura petals)
+    // 0. Check VIP Special Guest first!
+    if (
+      this.specialGuest &&
+      this.specialGuest.state === 'waiting' &&
+      Math.hypot(wx - this.specialGuest.x, wy - (this.specialGuest.y - 28)) <= 56
+    ) {
+      this.interactWithSpecialGuest();
+      return;
+    }
+
+    // 1. Check floating collectibles (fireflies / sakura petals / snowflakes)
     for (let i = this.collectibles.length - 1; i >= 0; i--) {
       const col = this.collectibles[i];
       const dist = Math.hypot(wx - col.x, wy - col.y);
-      if (dist <= 36) {
+      if (dist <= 38) {
         this.collectibles.splice(i, 1);
         this.rewardCollectible(col);
         return;
@@ -424,7 +639,7 @@ export class GameEngine {
 
     // 2. Check cats (petting!)
     for (const cat of this.cats) {
-      if (Math.hypot(wx - cat.x, wy - (cat.y - 14)) <= 42) {
+      if (Math.hypot(wx - cat.x, wy - (cat.y - 14)) <= 44) {
         this.handlePetCat(cat);
         return;
       }
@@ -432,7 +647,7 @@ export class GameEngine {
 
     // 3. Check waiting visitors (instant cozy serve!)
     for (const v of this.visitors) {
-      if (v.state === 'waiting' && Math.hypot(wx - v.x, wy - (v.y - 26)) <= 48) {
+      if (v.state === 'waiting' && Math.hypot(wx - v.x, wy - (v.y - 26)) <= 50) {
         this.serveVisitor(v, true);
         return;
       }
@@ -444,10 +659,14 @@ export class GameEngine {
       if (!plot.unlocked) continue;
       const pos = PLOT_POSITIONS[i];
       if (Math.abs(wx - pos.x) <= 62 && Math.abs(wy - pos.y) <= 44) {
+        plot.squash = 0.28;
         if (plot.progress >= 1) {
           this.harvestPlot(i, true);
         } else {
-          plot.progress = Math.min(1, plot.progress + (this.hasUpgrade('garden_watering') ? 0.38 : 0.24));
+          plot.progress = Math.min(
+            1,
+            plot.progress + (this.hasUpgrade('garden_watering') ? 0.38 : 0.24),
+          );
           plot.waterBoost = 6;
           this.audio.playWater();
           this.spawnBurst(pos.x, pos.y - 12, 'water', 8, '#6bb7d6');
@@ -473,21 +692,57 @@ export class GameEngine {
       return;
     }
 
-    // 6. Gentle fallback sparkle on tap anywhere so the world always feels responsive
+    // 6. Gentle fallback sparkle
     this.spawnBurst(wx, wy, 'sparkle', 4, '#f2d388');
+  }
+
+  private interactWithSpecialGuest(): void {
+    const guest = this.specialGuest;
+    if (!guest || guest.state !== 'waiting') return;
+    const def = SPECIAL_GUESTS[guest.id];
+    guest.state = 'leaving';
+    guest.bounceY = 18;
+    this.state.stats.totalSpecialGuests += 1;
+
+    const baseReward = Math.max(45, Math.round(this.getEstimatedCoinsPerSecond() * 22));
+    this.addCoins(baseReward);
+    this.addHearts(6);
+    this.addCozyMeter(25);
+    this.audio.playSpecialGuest();
+
+    // Unlock a new uncollected postcard if available!
+    const missing = POSTCARDS.filter((p) => !this.state.collectedPostcards.includes(p.id));
+    let postcardNote = `+${baseReward} 🪙 · +6 💖`;
+    if (missing.length > 0 && (guest.id === 'deer_postman' || Math.random() < 0.72)) {
+      const card = missing[Math.floor(Math.random() * missing.length)];
+      this.state.collectedPostcards.push(card.id);
+      postcardNote = `收到明信片「${card.title}」📮 · +${baseReward} 🪙`;
+    }
+
+    if (guest.id === 'raccoon_critic') {
+      this.state.criticRushRemaining = 18;
+      postcardNote = `五星口碑爆棚！18秒双倍收益 · +${baseReward} 🪙`;
+    }
+
+    this.spawnBurst(guest.x, guest.y - 36, 'sparkle', 18, '#ffd66b');
+    this.spawnBurst(guest.x, guest.y - 40, 'heart', 8, '#f0717a');
+    this.spawnFloatingText(guest.x, guest.y - 62, `${def.icon} +${baseReward} 🪙 +6 💖`, '#c46c22', 1.2);
+    this.pushToast(def.icon, `${def.name}来访留念`, postcardNote);
+    this.saveNow();
+    this.notify();
   }
 
   private handBrewAt(wx: number, wy: number): void {
     const val = this.getBrewClickValue();
     this.addCoins(val);
     this.state.stats.totalBrewClicks += 1;
+    this.advanceQuest('brew', 1);
     this.addCozyMeter(3.5);
     this.counterBounce = 1;
     this.audio.playBrew();
     this.spawnFloatingText(wx, wy - 20, `+${val} 🪙`, '#c97b2b', 1.05);
     this.spawnBurst(wx, wy - 10, 'steam', 5, '#fffaf0');
 
-    // If a visitor is waiting, clicking the counter speeds up their order noticeably!
     const waiting = this.visitors.find((v) => v.state === 'waiting');
     if (waiting) {
       waiting.waitProgress += 0.35;
@@ -507,11 +762,14 @@ export class GameEngine {
     this.addCoins(coinTip);
     this.state.stats.totalPets += 1;
     this.state.catPetCounts[cat.id] = (this.state.catPetCounts[cat.id] ?? 0) + 1;
+    this.addCatXp(cat.id, 4);
+    this.advanceQuest('pet', 1);
     this.addCozyMeter(this.hasUpgrade('decor_vinyl') ? 16 : 9);
 
     cat.state = 'happy';
     cat.stateTimer = 2.4;
-    cat.bounceY = 14;
+    cat.bounceY = 15;
+    cat.squash = 0.32;
     if (def) {
       cat.speechText = def.quotes[Math.floor(Math.random() * def.quotes.length)];
       cat.speechTimer = 3.2;
@@ -520,7 +778,6 @@ export class GameEngine {
     this.audio.playPurr();
     this.spawnBurst(cat.x, cat.y - 26, 'heart', 6, '#e6767a');
     this.spawnFloatingText(cat.x, cat.y - 44, `+${heartGain} 💖`, '#d95b66', 1.05);
-    this.checkAchievements();
     this.notify();
   }
 
@@ -532,8 +789,10 @@ export class GameEngine {
     const reward = this.getPlotHarvestReward(plot.crop);
     plot.progress = 0;
     plot.waterBoost = 0;
+    plot.squash = 0.32;
     this.addCoins(reward);
     this.state.stats.totalHarvests += 1;
+    this.advanceQuest('harvest', 1);
     if (manual) {
       this.addCozyMeter(5);
       this.audio.playHarvest();
@@ -541,7 +800,6 @@ export class GameEngine {
 
     this.spawnBurst(pos.x, pos.y - 12, 'leaf', 9, '#6ca96f');
     this.spawnFloatingText(pos.x, pos.y - 34, `+${reward} 🪙`, '#4a8556', 1);
-    this.checkAchievements();
     this.notify();
   }
 
@@ -549,6 +807,7 @@ export class GameEngine {
     if (visitor.state !== 'waiting') return;
     visitor.state = 'drinking';
     visitor.drinkProgress = 0;
+    visitor.squash = 0.28;
 
     const recipe = getRecipeById(visitor.orderRecipeId) ?? RECIPES[0];
     let reward = this.getRecipePrice(recipe.id);
@@ -558,6 +817,7 @@ export class GameEngine {
 
     this.addCoins(reward);
     this.state.stats.totalServed += 1;
+    this.advanceQuest('serve', 1);
     this.addCozyMeter(manualBonus ? 8 : 4);
 
     let heartGain = 0;
@@ -579,33 +839,33 @@ export class GameEngine {
       '#c77726',
       1.05,
     );
-    this.checkAchievements();
     this.notify();
   }
 
   private rewardCollectible(col: AmbientCollectible): void {
     const bonusCoins = Math.max(8, Math.round(this.getBrewClickValue() * 3.2));
-    const bonusHearts = col.kind === 'firefly' ? 3 : 2;
+    const weatherExtraHeart = this.getWeather() === 'blossom' ? 1 : 0;
+    const bonusHearts = (col.kind === 'firefly' ? 3 : 2) + weatherExtraHeart;
     this.addCoins(bonusCoins);
     this.addHearts(bonusHearts);
     this.state.stats.totalFirefliesCaught += 1;
+    this.advanceQuest('collect', 1);
     this.addCozyMeter(12);
     this.audio.playSparkle();
     this.spawnBurst(
       col.x,
       col.y,
-      col.kind === 'firefly' ? 'sparkle' : 'petal',
+      col.kind === 'firefly' ? 'sparkle' : col.kind === 'snowflake' ? 'snow' : 'petal',
       10,
-      col.kind === 'firefly' ? '#ffe585' : '#f7b2c4',
+      col.kind === 'firefly' ? '#ffe585' : col.kind === 'snowflake' ? '#e8f6ff' : '#f7b2c4',
     );
     this.spawnFloatingText(
       col.x,
       col.y - 16,
       `+${bonusCoins} 🪙 +${bonusHearts} 💖`,
-      col.kind === 'firefly' ? '#e5a429' : '#d66f8d',
+      col.kind === 'firefly' ? '#e5a429' : col.kind === 'snowflake' ? '#5ea0c9' : '#d66f8d',
       1.05,
     );
-    this.checkAchievements();
     this.notify();
   }
 
@@ -665,6 +925,7 @@ export class GameEngine {
           walkPhase: Math.random() * Math.PI * 2,
           blinkTimer: 2 + Math.random() * 3,
           bounceY: 0,
+          squash: 0,
           speechText: null,
           speechTimer: 0,
         });
@@ -672,16 +933,11 @@ export class GameEngine {
     }
   }
 
-  private checkAchievements(): void {
-    // Achievements can be claimed manually in UI, but notify when new ones become ready
-    this.notify();
-  }
-
   public update(dt: number): void {
     const safeDt = Math.min(dt, 0.1);
     this.state.stats.playTimeSeconds += safeDt;
 
-    // 1. Day/night cycle (1 full cozy day = 160 seconds)
+    // 1. Day/night cycle
     if (this.state.settings.lockedPhase === 'auto') {
       this.state.timeOfDay += safeDt / 160;
       if (this.state.timeOfDay >= 1) {
@@ -690,12 +946,31 @@ export class GameEngine {
       }
     }
 
-    // 2. Cozy Rush timer
+    // 2. Dynamic weather cycle
+    if (this.state.settings.lockedWeather === 'auto') {
+      this.state.weatherTimer -= safeDt;
+      if (this.state.weatherTimer <= 0) {
+        const idx = WEATHER_CYCLE.indexOf(this.state.weather);
+        this.state.weather = WEATHER_CYCLE[(idx + 1) % WEATHER_CYCLE.length];
+        this.state.weatherTimer = 85 + Math.random() * 45;
+        const meta = WEATHER_META[this.state.weather];
+        this.audio.setWeatherRaining(this.state.weather === 'rainy');
+        this.pushToast(meta.icon, `天气转为：${meta.name}`, meta.bonusText);
+      }
+    }
+
+    // 3. Rush & flash timers
     if (this.state.cozyRushRemaining > 0) {
       this.state.cozyRushRemaining = Math.max(0, this.state.cozyRushRemaining - safeDt);
     }
+    if (this.state.criticRushRemaining > 0) {
+      this.state.criticRushRemaining = Math.max(0, this.state.criticRushRemaining - safeDt);
+    }
+    if (this.photoFlash > 0) {
+      this.photoFlash = Math.max(0, this.photoFlash - safeDt * 2.8);
+    }
 
-    // 3. Visual bounce decays
+    // 4. Visual elastic bounce decays
     if (this.counterBounce > 0) {
       this.counterBounce = Math.max(0, this.counterBounce - safeDt * 5);
     }
@@ -703,7 +978,8 @@ export class GameEngine {
       this.sprinklerPulse = Math.max(0, this.sprinklerPulse - safeDt * 1.4);
     }
 
-    // 4. Crops & auto-sprinkler
+    // 5. Crops & auto-sprinkler & rain boost
+    const isRainy = this.getWeather() === 'rainy';
     if (this.hasUpgrade('garden_sprinkler')) {
       this.sprinklerTimer += safeDt;
       if (this.sprinklerTimer >= 8) {
@@ -720,8 +996,12 @@ export class GameEngine {
       }
     }
 
-    const baseGrowth = 0.068 * (this.hasUpgrade('garden_watering') ? 1.45 : 1);
+    const baseGrowth =
+      0.068 * (this.hasUpgrade('garden_watering') ? 1.45 : 1) * (isRainy ? 1.6 : 1);
     for (const plot of this.state.plots) {
+      if (plot.squash && plot.squash > 0) {
+        plot.squash = Math.max(0, plot.squash - safeDt * 2.2);
+      }
       if (!plot.unlocked) continue;
       if (plot.waterBoost > 0) {
         plot.waterBoost = Math.max(0, plot.waterBoost - safeDt);
@@ -732,7 +1012,10 @@ export class GameEngine {
       }
     }
 
-    // 5. Passive baking from Cloud cat
+    // 6. Weather ambient particles (raindrops + ripples, blossom drift, snow)
+    this.updateWeatherAmbience(safeDt);
+
+    // 7. Passive baking from Cloud cat
     if (this.hasUpgrade('cat_cloud')) {
       this.autoBakeTimer += safeDt;
       if (this.autoBakeTimer >= 3.2) {
@@ -741,13 +1024,14 @@ export class GameEngine {
         this.addCoins(bakeCoins);
         const cloudCat = this.cats.find((c) => c.id === 'cloud');
         if (cloudCat) {
+          cloudCat.squash = 0.2;
           this.spawnFloatingText(cloudCat.x, cloudCat.y - 36, `🥐 +${bakeCoins}`, '#c77c43', 0.92);
           this.spawnBurst(cloudCat.x, cloudCat.y - 18, 'steam', 3, '#fff5e4');
         }
       }
     }
 
-    // 6. Café steam ambiance
+    // 8. Café steam ambiance
     this.steamTimer += safeDt;
     if (this.steamTimer >= 0.65) {
       this.steamTimer = 0;
@@ -767,24 +1051,141 @@ export class GameEngine {
       });
     }
 
-    // 7. Visitors lifecycle
+    // 9. Visitors & VIP special guests
     this.updateVisitors(safeDt);
+    this.updateSpecialGuest(safeDt);
 
-    // 8. Cats AI
+    // 10. Cats AI
     this.updateCats(safeDt);
 
-    // 9. Ambient collectibles (fireflies & sakura petals)
+    // 11. Ambient collectibles
     this.updateCollectibles(safeDt);
 
-    // 10. Particles & floating texts
+    // 12. Particles & floating texts
     this.updateEffects(safeDt);
 
-    // 11. Periodic autosave every 10s
+    // 13. Periodic autosave every 10s
     this.saveTimer += safeDt;
     if (this.saveTimer >= 10) {
       this.saveTimer = 0;
       this.saveNow();
       this.notify();
+    }
+  }
+
+  private updateWeatherAmbience(dt: number): void {
+    const weather = this.getWeather();
+    if (weather === 'sunny') return;
+
+    this.weatherParticleTimer += dt;
+    if (weather === 'rainy' && this.weatherParticleTimer >= 0.11) {
+      this.weatherParticleTimer = 0;
+      // Subtle patio raindrop ripples
+      this.particles.push({
+        x: 120 + Math.random() * (WORLD_WIDTH - 240),
+        y: 430 + Math.random() * 310,
+        vx: 0,
+        vy: 0,
+        size: 3,
+        color: 'rgba(210, 236, 252, 0.65)',
+        alpha: 0.7,
+        life: 0,
+        maxLife: 0.65,
+        kind: 'ripple',
+        rotation: 0,
+        vRot: 0,
+      });
+    } else if (weather === 'blossom' && this.weatherParticleTimer >= 0.16) {
+      this.weatherParticleTimer = 0;
+      this.particles.push({
+        x: 200 + Math.random() * (WORLD_WIDTH - 100),
+        y: -15,
+        vx: -28 - Math.random() * 25,
+        vy: 35 + Math.random() * 24,
+        size: 5 + Math.random() * 3,
+        color: Math.random() < 0.5 ? '#fbc8d8' : '#fde0e9',
+        alpha: 0.85,
+        life: 0,
+        maxLife: 6.5,
+        kind: 'petal',
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 3,
+      });
+    } else if (weather === 'snowy' && this.weatherParticleTimer >= 0.1) {
+      this.weatherParticleTimer = 0;
+      this.particles.push({
+        x: Math.random() * WORLD_WIDTH,
+        y: -12,
+        vx: (Math.random() - 0.5) * 18,
+        vy: 30 + Math.random() * 22,
+        size: 3 + Math.random() * 3.5,
+        color: '#ffffff',
+        alpha: 0.82,
+        life: 0,
+        maxLife: 7.5,
+        kind: 'snow',
+        rotation: 0,
+        vRot: 0,
+      });
+    }
+  }
+
+  private updateSpecialGuest(dt: number): void {
+    if (!this.specialGuest) {
+      this.specialGuestTimer -= dt;
+      if (this.specialGuestTimer <= 0) {
+        const guestId =
+          SPECIAL_GUEST_IDS[Math.floor(Math.random() * SPECIAL_GUEST_IDS.length)];
+        this.specialGuest = {
+          uid: this.nextUid++,
+          id: guestId,
+          x: WORLD_WIDTH + 40,
+          y: 660,
+          targetX: 930,
+          targetY: 645,
+          state: 'arriving',
+          lifeTimer: 26,
+          walkPhase: 0,
+          bounceY: 0,
+        };
+        const def = SPECIAL_GUESTS[guestId];
+        this.audio.playSpecialGuest();
+        this.pushToast(def.icon, `林间奇遇：${def.name}到访！`, '快在庭院右下方点击他打招呼吧');
+        this.specialGuestTimer = 46 + Math.random() * 24;
+      }
+      return;
+    }
+
+    const g = this.specialGuest;
+    if (g.bounceY > 0) g.bounceY = Math.max(0, g.bounceY - dt * 40);
+
+    if (g.state === 'arriving') {
+      const dx = g.targetX - g.x;
+      const dy = g.targetY - g.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 6) {
+        g.x = g.targetX;
+        g.y = g.targetY;
+        g.state = 'waiting';
+      } else {
+        g.x += (dx / dist) * 105 * dt;
+        g.y += (dy / dist) * 105 * dt;
+        g.walkPhase += dt * 9;
+      }
+    } else if (g.state === 'waiting') {
+      g.lifeTimer -= dt;
+      if (g.lifeTimer <= 0) {
+        g.state = 'leaving';
+      }
+    } else {
+      const exitX = WORLD_WIDTH + 70;
+      const dx = exitX - g.x;
+      if (Math.abs(dx) < 10) {
+        this.specialGuest = null;
+      } else {
+        g.x += Math.sign(dx) * 115 * dt;
+        g.walkPhase += dt * 9;
+      }
     }
   }
 
@@ -796,9 +1197,11 @@ export class GameEngine {
       if (freeSeat !== -1) {
         this.spawnVisitor(freeSeat);
       }
-      this.visitorSpawnTimer = this.hasUpgrade('cat_dango')
-        ? 3.2 + Math.random() * 2.2
-        : 5.0 + Math.random() * 3.0;
+      const criticFactor = this.state.criticRushRemaining > 0 ? 0.6 : 1;
+      this.visitorSpawnTimer =
+        (this.hasUpgrade('cat_dango')
+          ? 3.2 + Math.random() * 2.2
+          : 5.0 + Math.random() * 3.0) * criticFactor;
     }
 
     const serveSpeed =
@@ -807,6 +1210,7 @@ export class GameEngine {
 
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];
+      if (v.squash > 0) v.squash = Math.max(0, v.squash - dt * 2.4);
       const seat = SEAT_POSITIONS[v.seatIndex];
 
       if (v.state === 'entering') {
@@ -875,6 +1279,7 @@ export class GameEngine {
       walkPhase: 0,
       facing: 1,
       moodColor: '#f7d694',
+      squash: 0,
     });
   }
 
@@ -885,6 +1290,9 @@ export class GameEngine {
 
       if (cat.bounceY > 0) {
         cat.bounceY = Math.max(0, cat.bounceY - dt * 36);
+      }
+      if (cat.squash > 0) {
+        cat.squash = Math.max(0, cat.squash - dt * 2.5);
       }
       if (cat.speechTimer > 0) {
         cat.speechTimer = Math.max(0, cat.speechTimer - dt);
@@ -898,7 +1306,6 @@ export class GameEngine {
 
       cat.stateTimer -= dt;
 
-      // Role-specific helpful AI behaviors
       if (cat.id === 'oreo' && cat.state !== 'happy') {
         const ripeIdx = this.state.plots.findIndex((p) => p.unlocked && p.progress >= 1);
         if (ripeIdx !== -1) {
@@ -909,6 +1316,7 @@ export class GameEngine {
           if (dist < 14) {
             this.harvestPlot(ripeIdx, false);
             cat.bounceY = 10;
+            cat.squash = 0.22;
             cat.speechText = '采摘完成~';
             cat.speechTimer = 2;
           } else {
@@ -929,6 +1337,7 @@ export class GameEngine {
           this.collectibles.shift();
           this.rewardCollectible(col);
           cat.bounceY = 12;
+          cat.squash = 0.26;
           continue;
         } else if (col.y > 260) {
           cat.state = 'walk';
@@ -958,8 +1367,14 @@ export class GameEngine {
         if (Math.random() < 0.65) {
           const homeX = def.homeX * WORLD_WIDTH;
           const homeY = def.homeY * WORLD_HEIGHT;
-          cat.targetX = Math.max(95, Math.min(WORLD_WIDTH - 95, homeX + (Math.random() - 0.5) * 180));
-          cat.targetY = Math.max(390, Math.min(WORLD_HEIGHT - 80, homeY + (Math.random() - 0.5) * 110));
+          cat.targetX = Math.max(
+            95,
+            Math.min(WORLD_WIDTH - 95, homeX + (Math.random() - 0.5) * 180),
+          );
+          cat.targetY = Math.max(
+            390,
+            Math.min(WORLD_HEIGHT - 80, homeY + (Math.random() - 0.5) * 110),
+          );
           cat.state = 'walk';
           cat.stateTimer = 5;
         } else {
@@ -973,11 +1388,22 @@ export class GameEngine {
   private updateCollectibles(dt: number): void {
     this.collectibleTimer -= dt;
     const phase = this.getTimePhase();
-    const hasSakura = this.hasUpgrade('decor_sakura');
+    const weather = this.getWeather();
+    const hasSakura = this.hasUpgrade('decor_sakura') || weather === 'blossom';
 
-    if (this.collectibleTimer <= 0 && this.collectibles.length < 4) {
-      const spawnFirefly = phase === 'sunset' || phase === 'night' || !hasSakura;
-      if (spawnFirefly) {
+    if (this.collectibleTimer <= 0 && this.collectibles.length < 5) {
+      if (weather === 'snowy') {
+        this.collectibles.push({
+          id: this.nextUid++,
+          kind: 'snowflake',
+          x: 160 + Math.random() * (WORLD_WIDTH - 320),
+          y: 160 + Math.random() * 80,
+          vx: (Math.random() - 0.5) * 24,
+          vy: 20 + Math.random() * 14,
+          phase: Math.random() * Math.PI * 2,
+          life: 14,
+        });
+      } else if (phase === 'sunset' || phase === 'night' || !hasSakura) {
         this.collectibles.push({
           id: this.nextUid++,
           kind: 'firefly',
@@ -992,15 +1418,20 @@ export class GameEngine {
         this.collectibles.push({
           id: this.nextUid++,
           kind: 'petal',
-          x: 920 + Math.random() * 200,
-          y: 180 + Math.random() * 80,
-          vx: -26 - Math.random() * 22,
+          x: 780 + Math.random() * 340,
+          y: 170 + Math.random() * 90,
+          vx: -28 - Math.random() * 22,
           vy: 18 + Math.random() * 14,
           phase: Math.random() * Math.PI * 2,
           life: 13,
         });
       }
-      this.collectibleTimer = hasSakura ? 4.2 + Math.random() * 2.8 : 6.2 + Math.random() * 3.5;
+      this.collectibleTimer =
+        weather === 'blossom'
+          ? 2.8 + Math.random() * 1.8
+          : hasSakura
+            ? 4.0 + Math.random() * 2.5
+            : 5.8 + Math.random() * 3.0;
     }
 
     for (let i = this.collectibles.length - 1; i >= 0; i--) {
@@ -1032,6 +1463,10 @@ export class GameEngine {
       p.y += p.vy * dt;
       if (p.kind === 'water' || p.kind === 'leaf') {
         p.vy += 180 * dt;
+      } else if (p.kind === 'ripple') {
+        p.size += 32 * dt;
+      } else if (p.kind === 'snow') {
+        p.x += Math.sin(p.life * 2.5 + p.size) * 12 * dt;
       }
       p.rotation += p.vRot * dt;
       p.alpha = Math.max(0, 1 - p.life / p.maxLife);

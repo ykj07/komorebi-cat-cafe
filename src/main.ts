@@ -13,7 +13,19 @@ function bootstrap(): void {
   const audio = new AudioEngine();
   const engine = new GameEngine(audio);
   const renderer = new CanvasRenderer(canvas, engine);
-  const ui = new UIController(engine);
+
+  const handleTakePhoto = () => {
+    const dataUrl = renderer.capturePolaroidDataUrl();
+    engine.recordPhotoTaken();
+    const link = document.createElement('a');
+    link.download = `komorebi-cat-cafe-day${engine.state.dayCount}.png`;
+    link.href = dataUrl;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const ui = new UIController(engine, handleTakePhoto);
 
   window.addEventListener('resize', () => renderer.resize());
   window.addEventListener('beforeunload', () => engine.saveNow());
