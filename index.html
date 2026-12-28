@@ -22,8 +22,9 @@
   </head>
   <body>
     <div id="app" class="app-shell">
-      <main class="stage-pane" aria-label="森间猫咖互动场景">
+      <main class="stage-pane" aria-label="森间猫咖 3D 互动场景">
         <canvas id="game-canvas" class="game-canvas"></canvas>
+        <canvas id="overlay-canvas" class="overlay-canvas" aria-hidden="true"></canvas>
 
         <header class="hud-bar">
           <div class="brand-group">
@@ -77,7 +78,7 @@
           </div>
 
           <div class="audio-group">
-            <button id="btn-photo" type="button" class="icon-btn" title="拍摄复古拍立得留念照">📸</button>
+            <button id="btn-photo" type="button" class="icon-btn" title="拍摄 3D 复古拍立得留念照">📸</button>
             <button id="btn-sfx" type="button" class="icon-btn" title="切换音效与雨声">🔔</button>
             <button id="btn-bgm" type="button" class="icon-btn" title="切换治愈八音盒背景音">🎵</button>
           </div>
@@ -85,11 +86,21 @@
 
         <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+        <button
+          id="btn-camera-preset"
+          type="button"
+          class="camera-fab"
+          title="点击切换 3D 镜头视角（也可鼠标拖拽旋转、滚轮缩放）"
+        >
+          <span>🎥</span>
+          <span id="camera-preset-label">3D 全景</span>
+        </button>
+
         <footer class="stage-hint-bar">
+          <span>🖱️ 拖拽旋转 · 滚轮缩放</span>
           <span>☕ 点吧台手冲</span>
           <span>🌱 点花圃浇水/采摘</span>
           <span>🐾 点猫咪撸猫</span>
-          <span>🦉 留意林间贵宾与萤火</span>
         </footer>
       </main>
 
