@@ -11,6 +11,7 @@ interface WildlifeAgent {
   homeZ: number;
   roamRadius: number;
   speed: number;
+  isStaticMesh?: boolean;
   group: THREE.Group;
   mixer: THREE.AnimationMixer | null;
   walkAction: THREE.AnimationAction | null;
@@ -22,8 +23,20 @@ interface WildlifeAgent {
   targetX: number;
   targetZ: number;
   yaw: number;
+  walkPhase: number;
   state: 'walk' | 'idle' | 'eat';
   timer: number;
+}
+
+interface FlyingBird {
+  group: THREE.Group;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  baseY: number;
+  speed: number;
+  phase: number;
 }
 
 const WILDLIFE_SPECS: Array<{
@@ -35,36 +48,40 @@ const WILDLIFE_SPECS: Array<{
   homeZ: number;
   roamRadius: number;
   speed: number;
+  isStaticMesh?: boolean;
 }> = [
   {
-    id: 'valley_fox',
-    label: '林间赤狐',
-    file: 'Fox.glb',
-    targetHeight: 1.05,
-    homeX: -14.5,
-    homeZ: 8.5,
+    id: 'meadow_deer_hd',
+    label: '高精花鹿',
+    file: 'deer_hd.glb',
+    targetHeight: 1.92,
+    homeX: -11.5,
+    homeZ: -9.5,
     roamRadius: 6.5,
-    speed: 2.3,
+    speed: 2.0,
+    isStaticMesh: true,
   },
   {
-    id: 'forest_deer',
-    label: '日光梅花鹿',
-    file: 'Deer.glb',
-    targetHeight: 1.95,
-    homeX: -12.0,
-    homeZ: -10.5,
-    roamRadius: 7.5,
-    speed: 2.1,
-  },
-  {
-    id: 'meadow_shiba',
-    label: '柴犬阿黄',
-    file: 'ShibaInu.glb',
-    targetHeight: 0.98,
-    homeX: 6.5,
-    homeZ: 10.5,
-    roamRadius: 5.5,
+    id: 'valley_fox_hd',
+    label: '林间小赤狐',
+    file: 'vis_fox.glb',
+    targetHeight: 1.05,
+    homeX: -14.2,
+    homeZ: 8.8,
+    roamRadius: 5.8,
     speed: 2.2,
+    isStaticMesh: true,
+  },
+  {
+    id: 'meadow_shiba_hd',
+    label: '庭院小柴犬',
+    file: 'vis_shiba.glb',
+    targetHeight: 1.02,
+    homeX: 6.8,
+    homeZ: 10.6,
+    roamRadius: 5.2,
+    speed: 2.1,
+    isStaticMesh: true,
   },
   {
     id: 'coastal_alpaca',
@@ -78,9 +95,9 @@ const WILDLIFE_SPECS: Array<{
   },
   {
     id: 'east_deer',
-    label: '溪岸幼鹿',
+    label: '溪岸小鹿',
     file: 'Deer.glb',
-    targetHeight: 1.65,
+    targetHeight: 1.72,
     homeX: 26.5,
     homeZ: -8.5,
     roamRadius: 5.2,
@@ -89,12 +106,12 @@ const WILDLIFE_SPECS: Array<{
 ];
 
 /**
- * Animated CC0 GLB Wildlife System (Quaternius Ultimate Animated Animals, CC0-1.0).
- * Brings finely-modeled, skeletal-animated Fox, Deer, Shiba Inu, and Alpaca roaming smoothly across the valley!
+ * High-Poly PBR Wildlife + Coastal Seagulls System (20k-poly CC0 GLB animals + skeletal animated wildlife).
  */
 export class ValleyWildlifeSystem {
   public readonly group = new THREE.Group();
   private agents: WildlifeAgent[] = [];
+  private birds: FlyingBird[] = [];
 
   constructor() {
     for (const spec of WILDLIFE_SPECS) {
@@ -115,6 +132,7 @@ export class ValleyWildlifeSystem {
         targetX: spec.homeX,
         targetZ: spec.homeZ,
         yaw: Math.random() * Math.PI * 2,
+        walkPhase: Math.random() * Math.PI * 2,
         state: 'idle',
         timer: 1.0 + Math.random() * 2.5,
       };
@@ -145,6 +163,29 @@ export class ValleyWildlifeSystem {
           // Silently skip if offline without ./models/
         });
     }
+
+    // 2 High-Poly 20k-triangle PBR Seagulls gliding gracefully over the Southern Ocean & Lighthouse!
+    const birdSpecs = [
+      { cx: -6, cz: 39, rx: 14, rz: 9, baseY: 11.5, speed: 0.42, phase: 0 },
+      { cx: 5, cz: 42, rx: 12, rz: 10, baseY: 13.8, speed: -0.36, phase: 2.6 },
+    ];
+    for (const bs of birdSpecs) {
+      const bg = new THREE.Group();
+      bg.position.set(bs.cx, bs.baseY, bs.cz);
+      this.group.add(bg);
+      this.birds.push({ group: bg, ...bs });
+      void instantiateNormalizedGLB('seagull_hd.glb', {
+        targetMaxDim: 0.92,
+        groundAtZero: false,
+        centerXZ: true,
+        castShadow: false,
+        receiveShadow: false,
+      })
+        .then((inst) => {
+          bg.add(inst.root);
+        })
+        .catch(() => {});
+    }
   }
 
   private switchAnim(agent: WildlifeAgent, next: 'walk' | 'idle' | 'eat'): void {
@@ -163,7 +204,7 @@ export class ValleyWildlifeSystem {
     nextAct.reset().fadeIn(0.28).play();
   }
 
-  public update(dt: number): void {
+  public update(dt: number, elapsed = 0): void {
     for (const a of this.agents) {
       a.mixer?.update(dt);
       a.timer -= dt;
@@ -176,6 +217,8 @@ export class ValleyWildlifeSystem {
           a.state = Math.random() < 0.55 ? 'eat' : 'idle';
           a.timer = 2.6 + Math.random() * 3.2;
           this.switchAnim(a, a.state);
+          a.group.rotation.z = 0;
+          a.group.position.y = 0.02;
         } else {
           const step = Math.min(dist, a.speed * dt);
           const nx = a.x + (dx / dist) * step;
@@ -187,11 +230,21 @@ export class ValleyWildlifeSystem {
           let diff = ((desiredYaw - a.yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
           if (diff < -Math.PI) diff += Math.PI * 2;
           a.yaw += diff * Math.min(1, dt * 6);
-          a.group.position.set(a.x, 0.02, a.z);
+          a.walkPhase += dt * 7.5;
+          const hop = a.isStaticMesh ? Math.abs(Math.sin(a.walkPhase)) * 0.1 : 0;
+          a.group.position.set(a.x, 0.02 + hop, a.z);
           a.group.rotation.y = a.yaw;
+          if (a.isStaticMesh) {
+            a.group.rotation.z = Math.sin(a.walkPhase) * 0.04;
+          }
           this.switchAnim(a, 'walk');
         }
       } else {
+        if (a.isStaticMesh) {
+          // Gentle organic breathing motion on 20k-poly sculpted PBR animals
+          const breath = 1 + Math.sin(elapsed * 2.2 + a.walkPhase) * 0.015;
+          a.group.scale.set(1, breath, 1);
+        }
         if (a.timer <= 0) {
           const ang = Math.random() * Math.PI * 2;
           const r = 1.8 + Math.random() * a.roamRadius;
@@ -207,6 +260,18 @@ export class ValleyWildlifeSystem {
           this.switchAnim(a, 'walk');
         }
       }
+    }
+
+    // Glide coastal 20k-poly PBR Seagulls gracefully over the Ocean & Lighthouse
+    for (const b of this.birds) {
+      const t = elapsed * b.speed + b.phase;
+      const nx = b.cx + Math.cos(t) * b.rx;
+      const nz = b.cz + Math.sin(t) * b.rz;
+      const dx = -Math.sin(t) * b.rx * b.speed;
+      const dz = Math.cos(t) * b.rz * b.speed;
+      b.group.position.set(nx, b.baseY + Math.sin(t * 2.1) * 0.9, nz);
+      b.group.rotation.y = Math.atan2(dx, dz);
+      b.group.rotation.z = b.speed > 0 ? -0.18 : 0.18;
     }
   }
 }

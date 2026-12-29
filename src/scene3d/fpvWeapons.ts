@@ -13,15 +13,15 @@ function matte(
 /** Fallback procedural sniper rifle if GLB is still loading or offline */
 function buildProceduralSniper(): THREE.Group {
   const g = new THREE.Group();
-  const wood = matte('#7a4b2b', 0.75, 0.05);
-  const steel = matte('#2f353d', 0.38, 0.72);
+  const wood = matte('#3e5a3c', 0.65, 0.1);
+  const steel = matte('#2f353d', 0.3, 0.82);
   const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.45), wood);
   stock.position.set(0, -0.02, 0.28);
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.09, 0.42), steel);
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.68, 10), steel);
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.02, -0.45);
-  const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.34, 12), matte('#1e2228', 0.28, 0.8));
+  const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.34, 12), matte('#1e2228', 0.24, 0.85));
   scope.rotation.x = Math.PI / 2;
   scope.position.set(0, 0.1, -0.04);
   const lens = new THREE.Mesh(
@@ -36,9 +36,9 @@ function buildProceduralSniper(): THREE.Group {
 
 function buildProceduralHandMug(): THREE.Group {
   const g = new THREE.Group();
-  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.048, 0.12, 14), matte('#fff9ee', 0.45, 0.05));
-  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.055, 0.055, 14), matte('#c98750', 0.82, 0));
-  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.018, 14), matte('#4a3529', 0.55, 0));
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.048, 0.12, 16), matte('#fff9ee', 0.35, 0.05));
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.055, 0.055, 16), matte('#c98750', 0.82, 0));
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.018, 16), matte('#4a3529', 0.5, 0));
   lid.position.y = 0.066;
   g.add(cup, sleeve, lid);
   return g;
@@ -46,8 +46,8 @@ function buildProceduralHandMug(): THREE.Group {
 
 /**
  * First-Person Viewmodel Rig attached directly to the Three.js PerspectiveCamera!
- * Displays real CC0 GLB 3D weapons (Sniper_1.glb, AR_1.glb, Pistol_1.glb) and FishingRod_Lvl3.glb
- * in the lower-right foreground with smooth walk sway, equip animation, gunshot recoil & muzzle flash.
+ * Uses high-poly Blender-authored AWP Sniper Rifle (awp_hd.glb) & AK-47 (ak47_hd.glb) with
+ * sculpted gloved hands, metallic barrels, scope lenses, plus Pistol & Fishing Rod!
  */
 export class FpvViewmodelRig {
   public readonly root = new THREE.Group();
@@ -71,8 +71,8 @@ export class FpvViewmodelRig {
       transparent: true,
       opacity: 0.95,
     });
-    this.muzzleFlash = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), flashMat);
-    this.muzzleFlash.position.set(0.24, -0.18, -1.08);
+    this.muzzleFlash = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), flashMat);
+    this.muzzleFlash.position.set(0.24, -0.16, -1.12);
     this.muzzleFlash.visible = false;
     this.root.add(this.muzzleFlash);
 
@@ -90,21 +90,21 @@ export class FpvViewmodelRig {
     this.registerSlot('rod', rodG);
     this.loadGlbIntoSlot(rodG, 'FishingRod_Lvl3.glb', 1.15, new THREE.Euler(0, Math.PI, 0));
 
-    // 3. Sniper Rifle (CC0 Sniper_1.glb + procedural instant preview)
+    // 3. High-Poly Blender AWP Sniper Rifle with Tactical Gloved Hands & Optical Scope (MIT awp_hd.glb)!
     const sniperG = new THREE.Group();
     const fallbackSniper = buildProceduralSniper();
     sniperG.add(fallbackSniper);
-    sniperG.position.set(0.28, -0.25, -0.62);
-    sniperG.rotation.set(0.02, 0.04, 0);
+    sniperG.position.set(0.26, -0.27, -0.64);
+    sniperG.rotation.set(0.02, -0.02, 0);
     this.registerSlot('sniper', sniperG);
-    this.loadGlbIntoSlot(sniperG, 'Sniper_1.glb', 0.95, new THREE.Euler(0, Math.PI, 0), fallbackSniper);
+    this.loadGlbIntoSlot(sniperG, 'awp_hd.glb', 1.25, new THREE.Euler(0, 0, 0), fallbackSniper);
 
-    // 4. Assault Carbine Rifle (CC0 AR_1.glb)
+    // 4. High-Poly Blender AK-47 Rifle with Wood Stock & Tactical Gloves (MIT ak47_hd.glb)!
     const rifleG = new THREE.Group();
-    rifleG.position.set(0.26, -0.25, -0.54);
-    rifleG.rotation.set(0.03, -0.08, 0);
+    rifleG.position.set(0.24, -0.27, -0.58);
+    rifleG.rotation.set(0.02, -0.02, 0);
     this.registerSlot('rifle', rifleG);
-    this.loadGlbIntoSlot(rifleG, 'AR_1.glb', 0.78, new THREE.Euler(0, Math.PI, 0));
+    this.loadGlbIntoSlot(rifleG, 'ak47_hd.glb', 1.05, new THREE.Euler(0, 0, 0));
 
     // 5. Tactical Sidearm Pistol (CC0 Pistol_1.glb)
     const pistolG = new THREE.Group();
@@ -140,17 +140,14 @@ export class FpvViewmodelRig {
         if (placeholderToRemove) {
           targetGroup.remove(placeholderToRemove);
         }
-        // Orient longest axis cleanly forward along -Z for first-person view!
         const box = new THREE.Box3().setFromObject(inst.root);
         const sz = new THREE.Vector3();
         box.getSize(sz);
         if (sz.x > sz.z * 1.25) {
-          // Model was authored pointing along +X/-X: rotate 90deg so barrel points straight ahead (-Z)
           inst.root.rotation.set(0, Math.PI / 2, 0);
         } else {
           inst.root.rotation.copy(rot);
         }
-        // Prevent near-plane clipping & keep crisp lighting on viewmodels
         inst.root.traverse((c) => {
           if ((c as THREE.Mesh).isMesh) {
             c.frustumCulled = false;
@@ -183,7 +180,7 @@ export class FpvViewmodelRig {
   }
 
   public getMuzzleWorldPosition(camera: THREE.Camera): THREE.Vector3 {
-    const v = new THREE.Vector3(0.24, -0.16, -0.95);
+    const v = new THREE.Vector3(0.24, -0.16, -0.98);
     return v.applyMatrix4(camera.matrixWorld);
   }
 
@@ -205,14 +202,13 @@ export class FpvViewmodelRig {
     const bobX = Math.cos(this.swayPhase * 0.5) * (isMoving ? 0.014 : 0.003);
     const bobY = Math.abs(Math.sin(this.swayPhase)) * (isMoving ? 0.016 : 0.004);
 
-    // Combine gentle walk bob, equip raise, and crisp gunshot recoil kick!
     this.itemHolder.position.set(
       bobX,
       -bobY - this.equipAnim * 0.16 + this.recoil * 0.025,
-      this.recoil * 0.13,
+      this.recoil * 0.14,
     );
     this.itemHolder.rotation.set(
-      this.recoil * 0.16 - this.equipAnim * 0.35,
+      this.recoil * 0.17 - this.equipAnim * 0.35,
       0,
       -bobX * 1.4,
     );

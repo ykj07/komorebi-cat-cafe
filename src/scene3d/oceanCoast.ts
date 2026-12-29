@@ -346,9 +346,23 @@ export function buildOceanCoast(): OceanCoastRig {
   warmPointLights.push(lhLight);
 
   enableShadows(lhGroup, true, true);
+  // Swap procedural tower tiers & rocks with 19,256-tri full-PBR Coastal Lighthouse while keeping live rotating beam & light!
+  const lhFallbacks = lhGroup.children.filter((c) => c !== beamPivot && c !== lhLight);
+  void instantiateNormalizedGLB('lighthouse_hd.glb', {
+    targetHeight: 13.8,
+    groundAtZero: true,
+    centerXZ: true,
+    castShadow: true,
+    receiveShadow: true,
+  })
+    .then((inst) => {
+      for (const fb of lhFallbacks) fb.visible = false;
+      lhGroup.add(inst.root);
+    })
+    .catch(() => {});
   group.add(lhGroup);
 
-  // 5. Beach Details: Coastal Palms, Striped Umbrellas, Starfish & Driftwood
+  // 5. Beach Details: 20k-poly PBR Coastal Palms, Striped Umbrellas, Starfish & Driftwood
   const palmSpots: Array<[number, number, number]> = [
     [-11.5, 27.6, 1.1],
     [7.8, 27.2, 2.3],
@@ -356,9 +370,24 @@ export function buildOceanCoast(): OceanCoastRig {
     [-25.5, 28.2, 4.9],
   ];
   for (const [px, pz, seed] of palmSpots) {
-    const palm = buildCoastalPalm(seed);
-    palm.position.set(px, 0.02, pz);
-    group.add(palm);
+    const palmWrap = new THREE.Group();
+    palmWrap.position.set(px, 0.02, pz);
+    const palmFallback = buildCoastalPalm(seed);
+    palmWrap.add(palmFallback);
+    void instantiateNormalizedGLB('palm_tree_hd.glb', {
+      targetHeight: 6.4 + (seed % 1.2),
+      groundAtZero: true,
+      centerXZ: true,
+      castShadow: false,
+      receiveShadow: true,
+      rotY: seed * 1.4,
+    })
+      .then((inst) => {
+        palmFallback.visible = false;
+        palmWrap.add(inst.root);
+      })
+      .catch(() => {});
+    group.add(palmWrap);
   }
 
   // Cozy Beach Umbrella & Lounge Mat on East Beach (6.5, 29.8)
@@ -397,20 +426,20 @@ export function buildOceanCoast(): OceanCoastRig {
     group.add(star);
   });
 
-  // 6. Moored CC0 3D Sailboat (BoatWSail.glb) & Animated Ocean Clownfish (Clownfish.glb)!
+  // 6. Moored 20k-poly PBR Sailboat (sailboat_hd.glb) & Animated Ocean Clownfish (Clownfish.glb)!
   const sailboatWrap = new THREE.Group();
   sailboatWrap.position.set(11.5, 0.08, 43.2);
   group.add(sailboatWrap);
 
-  void instantiateNormalizedGLB('BoatWSail.glb', {
-    targetMaxDim: 7.4,
+  void instantiateNormalizedGLB('sailboat_hd.glb', {
+    targetHeight: 7.8,
     groundAtZero: true,
     centerXZ: true,
     castShadow: true,
     receiveShadow: true,
   })
     .then((inst) => {
-      inst.root.position.y = -0.35;
+      inst.root.position.y = -0.55;
       inst.root.rotation.y = -0.65;
       sailboatWrap.add(inst.root);
     })

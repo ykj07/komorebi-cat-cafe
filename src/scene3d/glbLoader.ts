@@ -6,7 +6,7 @@ const loader = new GLTFLoader();
 const cache = new Map<string, Promise<GLTF>>();
 
 /**
- * Loads and caches a CC0 GLB asset from `./models/<filename>`.
+ * Loads and caches a CC0 / MIT GLB asset from `./models/<filename>`.
  * Gracefully rejects if offline/missing so procedural fallbacks remain intact.
  */
 export function loadCachedGLTF(filename: string): Promise<GLTF> {
@@ -31,10 +31,47 @@ export interface NormalizedGLTFInstance {
   clips: THREE.AnimationClip[];
 }
 
+function enhancePbrMaterial(mat: THREE.Material): void {
+  const std = mat as THREE.MeshStandardMaterial;
+  if (!std || !('roughness' in std)) return;
+
+  // Sharpen embedded PBR textures with anisotropic filtering
+  for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap]) {
+    if (tex) {
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+    }
+  }
+
+  // Upgrade Blender-authored FPS weapon PBR materials (awp_hd.glb / ak47_hd.glb)
+  const name = (std.name || '').toLowerCase();
+  if (name.includes('gun_steel') || name.includes('steel')) {
+    std.metalness = 0.42;
+    std.roughness = 0.32;
+  } else if (name.includes('scope_glass')) {
+    std.metalness = 0.35;
+    std.roughness = 0.12;
+    std.color.set('#5fd4ff');
+    std.emissive.set('#1e7ca8');
+    std.emissiveIntensity = 0.5;
+  } else if (name.includes('awp_green')) {
+    std.metalness = 0.08;
+    std.roughness = 0.55;
+  } else if (name.includes('gun_wood') || name.includes('bakelite')) {
+    std.metalness = 0.04;
+    std.roughness = 0.48;
+  } else if (name.includes('glove')) {
+    std.metalness = 0.02;
+    std.roughness = 0.72;
+  } else if (!std.map && !std.roughnessMap) {
+    std.roughness = Math.max(0.42, Math.min(0.9, std.roughness));
+  }
+}
+
 /**
  * Clones a loaded GLTF scene (preserving skinning/bones via SkeletonUtils.clone),
- * normalizes its bounding box so max dimension (or height) equals `targetSize`,
- * optionally aligns its bottom cleanly at `y = 0`, and enables shadows.
+ * normalizes its bounding box so targetHeight or targetMaxDim matches exact world units,
+ * aligns its bottom cleanly at y = 0, sharpens PBR maps, and enables shadows.
  */
 export async function instantiateNormalizedGLB(
   filename: string,
@@ -45,6 +82,7 @@ export async function instantiateNormalizedGLB(
     centerXZ?: boolean;
     castShadow?: boolean;
     receiveShadow?: boolean;
+    rotY?: number;
   },
 ): Promise<NormalizedGLTFInstance> {
   const gltf = await loadCachedGLTF(filename);
@@ -53,9 +91,7 @@ export async function instantiateNormalizedGLB(
 
   const box = new THREE.Box3().setFromObject(cloned);
   const size = new THREE.Vector3();
-  const center = new THREE.Vector3();
   box.getSize(size);
-  box.getCenter(center);
 
   let scale = 1;
   if (options.targetHeight && size.y > 0.0001) {
@@ -66,6 +102,9 @@ export async function instantiateNormalizedGLB(
   }
 
   cloned.scale.multiplyScalar(scale);
+  if (options.rotY) {
+    cloned.rotation.y += options.rotY;
+  }
   cloned.updateMatrixWorld(true);
 
   const scaledBox = new THREE.Box3().setFromObject(cloned);
@@ -85,13 +124,9 @@ export async function instantiateNormalizedGLB(
     if (mesh.isMesh) {
       mesh.castShadow = options.castShadow ?? true;
       mesh.receiveShadow = options.receiveShadow ?? true;
-      // Soften overly shiny PBR materials slightly to fit our warm sunlit Ghibli palette
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
-        if (m && 'roughness' in m && typeof (m as THREE.MeshStandardMaterial).roughness === 'number') {
-          const std = m as THREE.MeshStandardMaterial;
-          std.roughness = Math.max(0.45, Math.min(0.92, std.roughness));
-        }
+        enhancePbrMaterial(m);
       }
     }
   });
@@ -109,6 +144,30 @@ export async function instantiateNormalizedGLB(
     mixer,
     clips: gltf.animations ?? [],
   };
+}
+
+/**
+ * Loads a high-poly PBR GLB model into `targetParent` and hides all `fallbackNodes`
+ * seamlessly once the model is ready (preserving instant display + offline fallback).
+ */
+export function swapWithHighPolyGLB(
+  targetParent: THREE.Object3D,
+  fallbackNodes: THREE.Object3D[],
+  filename: string,
+  options: Parameters<typeof instantiateNormalizedGLB>[1],
+  onLoaded?: (inst: NormalizedGLTFInstance) => void,
+): void {
+  void instantiateNormalizedGLB(filename, options)
+    .then((inst) => {
+      for (const fb of fallbackNodes) {
+        fb.visible = false;
+      }
+      targetParent.add(inst.root);
+      onLoaded?.(inst);
+    })
+    .catch(() => {
+      // Keep procedural fallback cleanly visible if offline without ./models/
+    });
 }
 
 /** Finds an animation clip by fuzzy case-insensitive substring (e.g. 'Walk', 'Idle', 'Swimming') */

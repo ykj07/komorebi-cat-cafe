@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BRIDGE_CONFIG, getBridgeDeckHeight } from './collision.ts';
+import { swapWithHighPolyGLB } from './glbLoader.ts';
 import {
   createBirchBarkTexture,
   createPicnicBlanketTexture,
@@ -771,10 +772,17 @@ export function buildWorldExpansion(): WorldExpansionRig {
   enableShadows(pierGroup, true, true);
   group.add(pierGroup);
 
-  // Graceful Weeping Willow by the East Bridge Bank (refined tapered leaf garlands!)
+  // Graceful Weeping Willow by the East Bridge Bank -> 19,652-tri PBR willow_tree_hd.glb!
   const { group: willowGroup, garlands: willowGarlands } = buildWeepingWillow(matte('#6a4c35', 0.94));
   willowGroup.position.set(26.8, 0, -0.2);
   enableShadows(willowGroup, true, true);
+  swapWithHighPolyGLB(willowGroup, [...willowGroup.children], 'willow_tree_hd.glb', {
+    targetHeight: 7.4,
+    groundAtZero: true,
+    centerXZ: true,
+    castShadow: false,
+    receiveShadow: true,
+  });
   group.add(willowGroup);
 
   // =========================================================================
@@ -815,6 +823,11 @@ export function buildWorldExpansion(): WorldExpansionRig {
     wellGroup.add(slope);
   }
   enableShadows(wellGroup, true, true);
+  swapWithHighPolyGLB(wellGroup, [...wellGroup.children], 'wishing_well_hd.glb', {
+    targetHeight: 4.3,
+    groundAtZero: true,
+    centerXZ: true,
+  });
   group.add(wellGroup);
 
   const benchGroup = new THREE.Group();

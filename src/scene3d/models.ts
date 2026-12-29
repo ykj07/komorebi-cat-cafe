@@ -3,6 +3,7 @@ import { getCatById } from '../data/cats.ts';
 import { PLOT_POSITIONS, SEAT_POSITIONS } from '../engine/game.ts';
 import type { CatAccessoryId, CropType, SpecialGuestId, VisitorSpecies } from '../types.ts';
 import { simTo3D } from './coords.ts';
+import { swapWithHighPolyGLB } from './glbLoader.ts';
 import {
   createChalkboardTexture,
   createGrassTexture,
@@ -216,6 +217,12 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
   bodyPivot.add(headGroup);
 
   enableShadows(group, true, true);
+  // Swap procedural avatar with 19,818-triangle full-PBR 3D character!
+  swapWithHighPolyGLB(bodyPivot, [...bodyPivot.children], 'player_avatar.glb', {
+    targetHeight: 1.92,
+    groundAtZero: true,
+    centerXZ: true,
+  });
 
   // Soft glowing click-to-walk destination ring (added to scene separately by renderer3d)
   const walkTargetRing = new THREE.Mesh(
@@ -1103,6 +1110,11 @@ export function buildCourtyardDecor(): CourtyardDecorRig {
     sakuraGroup.add(puff);
   }
   enableShadows(sakuraGroup, true, true);
+  swapWithHighPolyGLB(sakuraGroup, [...sakuraGroup.children], 'sakura_tree_hd.glb', {
+    targetHeight: 6.8,
+    groundAtZero: true,
+    centerXZ: true,
+  });
   sakuraGroup.visible = false;
   group.add(sakuraGroup);
 
@@ -1115,6 +1127,11 @@ export function buildCourtyardDecor(): CourtyardDecorRig {
   sCrown.position.y = 1.65;
   saplingGroup.add(sCrown);
   enableShadows(saplingGroup, true, true);
+  swapWithHighPolyGLB(saplingGroup, [...saplingGroup.children], 'sakura_tree_hd.glb', {
+    targetHeight: 3.1,
+    groundAtZero: true,
+    centerXZ: true,
+  });
   group.add(saplingGroup);
 
   // 2. Starlight Wishing Fountain vs Mossy Stone Placeholder
@@ -1426,7 +1443,7 @@ export function buildEnvironmentAndPatio(): {
     backArc.position.set(0, 0.92, -0.5);
     tGroup.add(backArc);
 
-    // Round wooden café table positioned +1.55 units in front (+Z)
+    // Round wooden café table positioned +1.55 units in front (+Z) -> 18,966-tri PBR bistro_table_hd.glb!
     const tableSub = new THREE.Group();
     tableSub.position.set(0, 0, 1.55);
     const baseFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.08, 12), chairWoodMat);
@@ -1865,8 +1882,8 @@ export function buildCatMesh(catId: string): CatMeshRig {
   head.add(nose);
 
   const accessoryMount = new THREE.Group();
-  accessoryMount.position.set(0, 0.42, 0);
-  head.add(accessoryMount);
+  accessoryMount.position.set(0.24, 1.12, 0);
+  bodyPivot.add(accessoryMount);
 
   bodyPivot.add(head);
 
@@ -1886,6 +1903,23 @@ export function buildCatMesh(catId: string): CatMeshRig {
   bodyPivot.add(tailPivot);
 
   enableShadows(group, true, true);
+
+  // v9.0 Swap procedural cat with exact breed-matched 20,000-triangle full-PBR CC0 GLB!
+  const catGlbMap: Record<string, string> = {
+    mochi: 'cat_mochi.glb',
+    oreo: 'cat_oreo.glb',
+    cloud: 'cat_cloud.glb',
+    dango: 'cat_dango.glb',
+    soot: 'cat_soot.glb',
+  };
+  const catGlb = catGlbMap[catId] ?? 'cat_mochi.glb';
+  const catFallbacks = bodyPivot.children.filter((c) => c !== accessoryMount);
+  swapWithHighPolyGLB(bodyPivot, catFallbacks, catGlb, {
+    targetHeight: 1.24,
+    groundAtZero: true,
+    centerXZ: true,
+    rotY: Math.PI / 2,
+  });
 
   const hitBox = new THREE.Mesh(
     new THREE.SphereGeometry(1.05, 8, 8),
@@ -2087,6 +2121,21 @@ export function buildVisitorMesh(uid: number, species: VisitorSpecies): VisitorM
   bodyPivot.add(cupMesh);
 
   enableShadows(group, true, true);
+
+  // v9.0 Swap procedural animal visitor with exact 20,000-triangle full-PBR CC0 GLB!
+  const visitorGlbMap: Record<VisitorSpecies, string> = {
+    shiba: 'vis_shiba.glb',
+    fox: 'vis_fox.glb',
+    bunny: 'vis_bunny.glb',
+    bear: 'vis_bear.glb',
+    owl: 'vis_owl.glb',
+  };
+  const visFallbacks = bodyPivot.children.filter((c) => c !== cupMesh);
+  swapWithHighPolyGLB(bodyPivot, visFallbacks, visitorGlbMap[species], {
+    targetHeight: species === 'bear' ? 1.56 : species === 'owl' ? 1.38 : 1.44,
+    groundAtZero: true,
+    centerXZ: true,
+  });
 
   const hitBox = new THREE.Mesh(
     new THREE.CylinderGeometry(0.9, 0.9, 2.2, 8),

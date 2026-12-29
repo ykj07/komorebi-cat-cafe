@@ -288,7 +288,7 @@ export class Scene3DRenderer {
       alpha: false,
       preserveDrawingBuffer: true,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -322,13 +322,13 @@ export class Scene3DRenderer {
     });
 
     // Lights & Sky Dome Elements
-    this.hemiLight = new THREE.HemisphereLight(0xd4ecff, 0x84a866, 1.0);
+    this.hemiLight = new THREE.HemisphereLight(0xd4ecff, 0x84a866, 0.92);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff6dc, 1.95);
+    this.sunLight = new THREE.DirectionalLight(0xfff6dc, 1.85);
     this.sunLight.position.set(-12, 30, 20);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 110;
     const d = 40;
@@ -1207,7 +1207,7 @@ export class Scene3DRenderer {
     this.oceanCoast.update(this.elapsed, safeDt, PHASE_LIGHTING[this.engine.getTimePhase()].warmLights);
     this.livingProps.update(this.elapsed, safeDt, this.engine.getTimePhase());
     this.foraging.update(this.elapsed, safeDt);
-    this.wildlife.update(safeDt);
+    this.wildlife.update(safeDt, this.elapsed);
     this.shootingRange.update(this.elapsed, safeDt);
     this.fpvWeapons.update(safeDt, this.isFirstPerson, this.isScoped, this.playerWalkPhase > 0);
     if (this.fishingVisual.active) {
