@@ -156,6 +156,10 @@ export class AudioEngine {
     osc.stop(now + duration + 0.02);
   }
 
+  public playJump(): void {
+    this.playTone(240, 0.11, 'sine', 0.055, 0, 440);
+  }
+
   public playCoin(): void {
     if (!this.sfxEnabled) return;
     this.playTone(659.25, 0.14, 'triangle', 0.075, 0);

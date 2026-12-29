@@ -46,7 +46,7 @@ export interface PlayerAvatarRig {
   headGroup: THREE.Group;
   walkTargetRing: THREE.Mesh;
   hasSkeletalRig: boolean;
-  updateLocomotion: (mode: 'idle' | 'walk' | 'run', speedRatio: number, dt: number) => void;
+  updateLocomotion: (mode: 'idle' | 'walk' | 'run' | 'jump', speedRatio: number, dt: number) => void;
 }
 
 export function buildPlayerAvatar(): PlayerAvatarRig {
@@ -225,7 +225,8 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
   let idleAction: THREE.AnimationAction | null = null;
   let walkAction: THREE.AnimationAction | null = null;
   let runAction: THREE.AnimationAction | null = null;
-  let currentMode: 'idle' | 'walk' | 'run' = 'idle';
+  let jumpAction: THREE.AnimationAction | null = null;
+  let currentMode: 'idle' | 'walk' | 'run' | 'jump' = 'idle';
 
   // Soft glowing click-to-walk destination ring (added to scene separately by renderer3d)
   const walkTargetRing = new THREE.Mesh(
@@ -259,19 +260,23 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
           idle: idleAction,
           walk: walkAction ?? idleAction,
           run: runAction ?? walkAction ?? idleAction,
+          jump: jumpAction ?? runAction ?? idleAction,
         };
         const nextAct = map[mode];
+        const fade = mode === 'jump' ? 0.1 : 0.18;
         if (nextAct) {
-          for (const act of [idleAction, walkAction, runAction]) {
-            if (act && act !== nextAct) act.fadeOut(0.18);
+          for (const act of [idleAction, walkAction, runAction, jumpAction]) {
+            if (act && act !== nextAct) act.fadeOut(fade);
           }
-          nextAct.reset().fadeIn(0.18).play();
+          nextAct.reset().fadeIn(fade).play();
         }
       }
       if (mode === 'walk' && walkAction) {
         walkAction.timeScale = Math.max(0.7, Math.min(1.65, speedRatio * 1.18));
       } else if (mode === 'run' && runAction) {
         runAction.timeScale = Math.max(0.85, Math.min(1.55, speedRatio * 1.05));
+      } else if (mode === 'jump' && jumpAction) {
+        jumpAction.timeScale = 1.45;
       } else if (mode === 'idle' && idleAction) {
         idleAction.timeScale = 1.0;
       }
@@ -279,7 +284,7 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
     },
   };
 
-  // v10.0 Swap procedural avatar with CC0 skeletal-animated anime protagonist (idle-a / walk / jog)!
+  // v10.0 Swap procedural avatar with CC0 skeletal-animated anime protagonist (idle-a / walk / jog / jump-2)!
   swapWithHighPolyGLB(
     bodyPivot,
     [...bodyPivot.children],
@@ -295,9 +300,15 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
         const idleClip = findClip(inst.clips, 'idle');
         const walkClip = findClip(inst.clips, 'walk');
         const runClip = findClip(inst.clips, 'jog') ?? findClip(inst.clips, 'run');
+        const jumpClip = findClip(inst.clips, 'jump');
         if (idleClip) idleAction = inst.mixer.clipAction(idleClip);
         if (walkClip) walkAction = inst.mixer.clipAction(walkClip);
         if (runClip) runAction = inst.mixer.clipAction(runClip);
+        if (jumpClip) {
+          jumpAction = inst.mixer.clipAction(jumpClip);
+          jumpAction.setLoop(THREE.LoopOnce, 1);
+          jumpAction.clampWhenFinished = true;
+        }
         const starter = idleAction ?? walkAction;
         if (starter) starter.play();
         rig.hasSkeletalRig = true;

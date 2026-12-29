@@ -214,6 +214,10 @@ export class Scene3DRenderer {
   private playerBank = 0;
   private playerWalkPhase = 0;
   private playerHop = 0;
+  private playerJumpY = 0;
+  private playerVelY = 0;
+  private isPlayerGrounded = true;
+  private coyoteTimer = 0;
   private hasPlayerMoved = false;
   private walkDestination: THREE.Vector3 | null = null;
   private keysPressed = new Set<string>();
@@ -223,8 +227,9 @@ export class Scene3DRenderer {
   private currentNearbyPrompt: NearbyPrompt | null = null;
   private lastPromptLabel = '';
 
-  // First-Person View (FPV) state & v9.1 smooth damped sensitivity
+  // First-Person View (FPV) state & v10.1 pointer-lock / mouse-follow smooth sensitivity
   private isFirstPerson = false;
+  private isPointerLocked = false;
   private fpvYaw = Math.PI - 0.12;
   private fpvPitch = -0.05;
   private fpvYawTarget = Math.PI - 0.12;
@@ -234,6 +239,7 @@ export class Scene3DRenderer {
   private isDraggingFpv = false;
   private dragMovedDist = 0;
   private lastDragPos = { x: 0, y: 0 };
+  private lastHoverPos: { x: number; y: number } | null = null;
   private savedThirdPersonPos = new THREE.Vector3();
   private savedThirdPersonTarget = new THREE.Vector3();
   private isGazingInteractive = false;
@@ -758,6 +764,49 @@ export class Scene3DRenderer {
     return this.isFirstPerson;
   }
 
+  public triggerJump(): boolean {
+    if (this.fishingVisual.active) return false;
+    if (!this.isPlayerGrounded && this.coyoteTimer <= 0) return false;
+    this.playerVelY = 7.4;
+    this.isPlayerGrounded = false;
+    this.coyoteTimer = 0;
+    this.engine.audio.unlock();
+    this.engine.audio.playJump();
+    this.spawn3DBurst(
+      new THREE.Vector3(this.playerPos.x, this.playerPos.y + 0.15, this.playerPos.z),
+      0xf7eed8,
+      5,
+    );
+    return true;
+  }
+
+  private requestFpvPointerLock(): void {
+    try {
+      const req = this.webglCanvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+      if (req && typeof req.catch === 'function') {
+        req.catch(() => {
+          // Graceful fallback: hover mouse-follow & drag still work even if browser blocks pointer lock
+        });
+      }
+    } catch {
+      // Ignore if pointer lock is unsupported in this browser/webview
+    }
+  }
+
+  private applyFpvLookDelta(rawDx: number, rawDy: number, trackDrag = false): void {
+    const dx = Math.max(-72, Math.min(72, rawDx));
+    const dy = Math.max(-72, Math.min(72, rawDy));
+    if (trackDrag) this.dragMovedDist += Math.hypot(dx, dy);
+    const baseSens = this.isScoped ? 0.00072 : 0.0023;
+    const sens = baseSens * this.lookSensitivity;
+    const ySign = this.invertLookY ? 1 : -1;
+    this.fpvYawTarget -= dx * sens;
+    this.fpvPitchTarget = Math.max(
+      -0.82,
+      Math.min(0.74, this.fpvPitchTarget + ySign * dy * (sens * 0.84)),
+    );
+  }
+
   public setFirstPerson(enabled: boolean): void {
     if (this.isFirstPerson === enabled) return;
     this.isFirstPerson = enabled;
@@ -772,9 +821,19 @@ export class Scene3DRenderer {
       this.fpvPitch = -0.05;
       this.fpvYawTarget = this.fpvYaw;
       this.fpvPitchTarget = this.fpvPitch;
+      this.lastHoverPos = null;
+      this.requestFpvPointerLock();
     } else {
       if (this.isScoped) this.setSniperScope(false);
       this.isDraggingFpv = false;
+      this.lastHoverPos = null;
+      if (document.pointerLockElement === this.webglCanvas) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // ignore
+        }
+      }
       this.playerRig.group.visible = true;
       this.controls.enabled = true;
       if (this.currentPreset === 'follow') {
@@ -914,10 +973,10 @@ export class Scene3DRenderer {
           this.walkDestination = null;
           this.playerRig.walkTargetRing.visible = false;
         }
-      } else if (
-        !this.fishingVisual.active &&
-        (e.code === 'KeyE' || lowerKey === 'e' || e.code === 'Space' || e.key === ' ')
-      ) {
+      } else if (!this.fishingVisual.active && (e.code === 'Space' || e.key === ' ')) {
+        e.preventDefault();
+        this.triggerJump();
+      } else if (!this.fishingVisual.active && (e.code === 'KeyE' || lowerKey === 'e')) {
         if (this.currentNearbyPrompt) {
           e.preventDefault();
           this.triggerNearbyInteraction();
@@ -936,7 +995,7 @@ export class Scene3DRenderer {
         this.toggleFirstPerson();
       } else if ((e.code === 'Escape' || e.key === 'Escape') && (this.isScoped || this.isFirstPerson)) {
         if (this.isScoped) this.setSniperScope(false);
-        else this.setFirstPerson(false);
+        else if (!this.isPointerLocked) this.setFirstPerson(false);
       }
     });
 
@@ -947,6 +1006,24 @@ export class Scene3DRenderer {
     window.addEventListener('blur', () => {
       this.keysPressed.clear();
       this.isDraggingFpv = false;
+      this.lastHoverPos = null;
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      this.isPointerLocked = document.pointerLockElement === this.webglCanvas;
+      this.lastHoverPos = null;
+      this.webglCanvas.style.cursor = this.isPointerLocked
+        ? 'none'
+        : this.isFirstPerson
+          ? 'crosshair'
+          : 'grab';
+    });
+
+    // Pointer-locked 360° mouse look in First-Person View (no button hold required!)
+    document.addEventListener('mousemove', (e) => {
+      if (this.isFirstPerson && this.isPointerLocked) {
+        this.applyFpvLookDelta(e.movementX || 0, e.movementY || 0, false);
+      }
     });
 
     // Right-click on canvas toggles 4× Sniper Scope when holding Sniper Rifle in FPV!
@@ -962,9 +1039,12 @@ export class Scene3DRenderer {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.dragMovedDist = 0;
       if (this.isFirstPerson) {
+        if (e.pointerType === 'mouse' && !this.isPointerLocked) {
+          this.requestFpvPointerLock();
+        }
         this.isDraggingFpv = true;
         this.lastDragPos = { x: e.clientX, y: e.clientY };
-        this.webglCanvas.style.cursor = 'grabbing';
+        this.webglCanvas.style.cursor = this.isPointerLocked ? 'none' : 'crosshair';
       }
     });
 
@@ -972,36 +1052,49 @@ export class Scene3DRenderer {
       if (e.button === 2) return;
       if (this.isDraggingFpv) {
         this.isDraggingFpv = false;
-        this.webglCanvas.style.cursor = 'grab';
+        this.webglCanvas.style.cursor = this.isPointerLocked
+          ? 'none'
+          : this.isFirstPerson
+            ? 'crosshair'
+            : 'grab';
       }
-      if (e.target !== this.webglCanvas) return;
-      const dist = Math.hypot(
-        e.clientX - this.pointerDownPos.x,
-        e.clientY - this.pointerDownPos.y,
-      );
-      if (dist > 5 || this.dragMovedDist > 6) return;
+      if (!this.isPointerLocked && e.target !== this.webglCanvas) return;
+      if (!this.isPointerLocked) {
+        const dist = Math.hypot(
+          e.clientX - this.pointerDownPos.x,
+          e.clientY - this.pointerDownPos.y,
+        );
+        if (dist > 5 || this.dragMovedDist > 6) return;
+      }
       this.handleCanvasTap(e.clientX, e.clientY);
     });
 
-    this.webglCanvas.addEventListener('pointermove', (e) => {
-      if (this.isFirstPerson && this.isDraggingFpv) {
-        const rawDx = e.clientX - this.lastDragPos.x;
-        const rawDy = e.clientY - this.lastDragPos.y;
-        this.lastDragPos = { x: e.clientX, y: e.clientY };
-        // Clamp extreme per-event jumps (e.g. touch/trackpad focus spikes) so camera never whips
-        const dx = Math.max(-64, Math.min(64, rawDx));
-        const dy = Math.max(-64, Math.min(64, rawDy));
-        this.dragMovedDist += Math.hypot(dx, dy);
+    this.webglCanvas.addEventListener('pointerleave', () => {
+      this.lastHoverPos = null;
+    });
 
-        const baseSens = this.isScoped ? 0.00072 : 0.0023;
-        const sens = baseSens * this.lookSensitivity;
-        const ySign = this.invertLookY ? 1 : -1;
-        this.fpvYawTarget -= dx * sens;
-        this.fpvPitchTarget = Math.max(
-          -0.76,
-          Math.min(0.68, this.fpvPitchTarget + ySign * dy * (sens * 0.82)),
-        );
-        return;
+    this.webglCanvas.addEventListener('pointermove', (e) => {
+      if (this.isFirstPerson) {
+        if (this.isPointerLocked) return; // handled by document mousemove with movementX/Y
+        if (this.isDraggingFpv) {
+          const rawDx = e.clientX - this.lastDragPos.x;
+          const rawDy = e.clientY - this.lastDragPos.y;
+          this.lastDragPos = { x: e.clientX, y: e.clientY };
+          this.lastHoverPos = { x: e.clientX, y: e.clientY };
+          this.applyFpvLookDelta(rawDx, rawDy, true);
+          return;
+        }
+        // Seamless hover mouse-follow fallback when pointer isn't locked yet
+        if (e.pointerType === 'mouse') {
+          if (this.lastHoverPos) {
+            const rawDx = e.clientX - this.lastHoverPos.x;
+            const rawDy = e.clientY - this.lastHoverPos.y;
+            this.applyFpvLookDelta(rawDx, rawDy, false);
+          }
+          this.lastHoverPos = { x: e.clientX, y: e.clientY };
+          this.webglCanvas.style.cursor = 'crosshair';
+          return;
+        }
       }
 
       const ndc = this.getNDC(e.clientX, e.clientY);
@@ -1258,10 +1351,10 @@ export class Scene3DRenderer {
 
       const hopY = Math.sin(this.playerHop * Math.PI) * 0.35;
       const headBob =
-        this.playerWalkPhase > 0
+        this.playerWalkPhase > 0 && this.isPlayerGrounded
           ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.055
           : Math.sin(this.elapsed * 2) * 0.01;
-      const eyeY = playerGroundY + 1.62 + hopY + (this.isScoped ? 0 : headBob);
+      const eyeY = playerGroundY + 1.62 + this.playerJumpY + hopY + (this.isScoped ? 0 : headBob);
 
       this.camera.position.lerp(
         new THREE.Vector3(this.playerPos.x, eyeY, this.playerPos.z),
@@ -1449,34 +1542,57 @@ export class Scene3DRenderer {
       this.playerHop = Math.max(0, this.playerHop - dt * 3.8);
     }
 
-    // Drive real skeletal Idle / Walk / Run crossfades matched directly to actual ground speed!
-    const mode: 'idle' | 'walk' | 'run' = !isMoving
-      ? 'idle'
-      : actualSpeed > walkSpeed * 1.22
-        ? 'run'
-        : 'walk';
+    // Vertical jump arc & gravity physics (with 0.12s coyote time)
+    const GRAVITY = 21.5;
+    if (!this.isPlayerGrounded || this.playerJumpY > 0 || this.playerVelY > 0) {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      this.playerVelY -= GRAVITY * dt;
+      this.playerJumpY += this.playerVelY * dt;
+      if (this.playerJumpY <= 0) {
+        this.playerJumpY = 0;
+        this.playerVelY = 0;
+        this.isPlayerGrounded = true;
+      }
+    } else {
+      this.coyoteTimer = 0.12;
+    }
+
+    // Drive real skeletal Idle / Walk / Run / Jump crossfades matched directly to actual ground speed!
+    const mode: 'idle' | 'walk' | 'run' | 'jump' =
+      !this.isPlayerGrounded && this.playerJumpY > 0.06
+        ? 'jump'
+        : !isMoving
+          ? 'idle'
+          : actualSpeed > walkSpeed * 1.22
+            ? 'run'
+            : 'walk';
     const speedRatio = mode === 'run' ? actualSpeed / runSpeed : actualSpeed / walkSpeed;
     this.playerRig.updateLocomotion(mode, speedRatio, dt);
 
-    // Smooth ground elevation across bridge, patio, gazebo & pier
+    // Smooth ground elevation across bridge, patio, gazebo & pier + vertical jump height
     const hopY = Math.sin(this.playerHop * Math.PI) * 0.42;
     const targetGroundY = getGroundHeight(this.playerPos.x, this.playerPos.z);
     this.playerPos.y += (targetGroundY - this.playerPos.y) * Math.min(1, dt * 18);
 
     if (this.playerRig.hasSkeletalRig) {
       // Real skeletal animation already moves knees/hips naturally — zero fake bobbing!
-      this.playerRig.group.position.set(this.playerPos.x, this.playerPos.y + hopY, this.playerPos.z);
+      this.playerRig.group.position.set(
+        this.playerPos.x,
+        this.playerPos.y + this.playerJumpY + hopY,
+        this.playerPos.z,
+      );
       this.playerRig.bodyPivot.rotation.y = this.playerYaw;
       this.playerRig.bodyPivot.rotation.z = this.playerBank;
     } else {
       // Fallback procedural animation if offline without GLB
-      const stride = isMoving ? Math.sin(this.playerWalkPhase) : 0;
-      const walkBob = isMoving
-        ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.12
-        : Math.sin(this.elapsed * 2.4) * 0.025;
+      const stride = isMoving && this.isPlayerGrounded ? Math.sin(this.playerWalkPhase) : 0;
+      const walkBob =
+        isMoving && this.isPlayerGrounded
+          ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.12
+          : Math.sin(this.elapsed * 2.4) * 0.025;
       this.playerRig.group.position.set(
         this.playerPos.x,
-        this.playerPos.y + hopY + walkBob,
+        this.playerPos.y + this.playerJumpY + hopY + walkBob,
         this.playerPos.z,
       );
       this.playerRig.bodyPivot.rotation.y = this.playerYaw;

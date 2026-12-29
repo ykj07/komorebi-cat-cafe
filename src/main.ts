@@ -32,6 +32,7 @@ function bootstrap(): void {
   const fpvLabel = document.getElementById('fpv-label');
   const sprintBtn = document.getElementById('btn-sprint-toggle') as HTMLButtonElement | null;
   const sprintLabel = document.getElementById('sprint-label');
+  const jumpBtn = document.getElementById('btn-jump') as HTMLButtonElement | null;
   const nearbyBtn = document.getElementById('btn-nearby-action') as HTMLButtonElement | null;
   const nearbyLabel = document.getElementById('nearby-action-label');
   const hintBar = document.getElementById('stage-hint-bar');
@@ -120,8 +121,8 @@ function bootstrap(): void {
     }
     if (hintBar) {
       hintBar.innerHTML = isFpv
-        ? '<span>👁️ 第一视角</span><span>🔢 1-5 切枪/钓竿</span><span>🖱️ 平滑拖拽瞄准 · 左键开火 · 右键/F 狙击开镜</span><span>🎯 下方可随时调灵敏度 · V/ESC 退出</span>'
-        : '<span>🕹️ 摇杆 / WASD 走位</span><span>🔢 1-5 物品栏 · 🎯 狙击枪 F 开镜</span><span>🌊 荷塘淡水 / 海岸咸水双钓场</span><span>📖 右上角手账含灵敏度设置</span>';
+        ? '<span>👁️ 第一视角</span><span>🖱️ 移动鼠标自由转头（点击锁定360°）</span><span>🦘 空格跳跃 · 1-5 切枪/钓竿 · 左键开火 · 右键/F 开镜</span><span>🎯 V 退出</span>'
+        : '<span>🕹️ 摇杆 / WASD 走位 · 🦘 空格跳跃</span><span>🔢 1-5 物品栏 · 👁️ V 第一视角鼠标转头</span><span>🌊 荷塘淡水 / 海岸咸水双钓场</span><span>📖 右上角手账含灵敏度</span>';
     }
   };
 
@@ -180,6 +181,12 @@ function bootstrap(): void {
         const active = r3d.toggleSprint();
         sprintBtn.classList.toggle('is-fpv-active', active);
         sprintLabel.textContent = active ? '疾跑开启 ⚡' : '漫步 / 疾跑';
+      });
+    }
+    if (jumpBtn) {
+      jumpBtn.addEventListener('click', () => {
+        jumpBtn.blur();
+        r3d.triggerJump();
       });
     }
     if (nearbyBtn) {
