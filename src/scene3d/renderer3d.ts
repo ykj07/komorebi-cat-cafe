@@ -9,7 +9,8 @@ import {
   PLOT_POSITIONS,
   type ValleyLandmarkId,
 } from '../engine/game.ts';
-import type { HotbarItemId, TimePhase, WaterZone } from '../types.ts';
+import { isFirearmId } from '../data/equipment.ts';
+import type { FirearmId, HotbarItemId, TimePhase, WaterZone } from '../types.ts';
 import type { FishingVisualState } from '../ui/fishingGame.ts';
 import { getGroundHeight, MAX_ISLAND_RADIUS, resolveWorldCollision } from './collision.ts';
 import { simTo3D, world3DToSim } from './coords.ts';
@@ -199,11 +200,29 @@ export class Scene3DRenderer {
   private minimapCanvas: HTMLCanvasElement | null = null;
   private minimapCtx: CanvasRenderingContext2D | null = null;
 
-  // v8.0 Hotbar & First-Person Firearms State
+  // v11.0 Hotbar, Firearms, Magazines, Reloading & Damage Popups
   private activeHotbarItem: HotbarItemId = 'hand';
   private isScoped = false;
   private fireCooldown = 0;
   private currentAimRangeMeters = 0;
+  private ammoInMag: Record<FirearmId, number> = {
+    sniper: 5,
+    rifle: 30,
+    pistol: 12,
+    shotgun: 6,
+    smg: 36,
+  };
+  private reloadingWeapon: FirearmId | null = null;
+  private reloadTimer = 0;
+  private reloadDuration = 1.5;
+  private damagePopups3D: Array<{
+    pos: THREE.Vector3;
+    text: string;
+    color: string;
+    crit: boolean;
+    life: number;
+    maxLife: number;
+  }> = [];
 
   // Playable 3D Barista Avatar
   private playerRig: PlayerAvatarRig;
@@ -655,20 +674,70 @@ export class Scene3DRenderer {
   }
 
   public setHotbarItem(item: HotbarItemId): void {
+    if (isFirearmId(item) && !this.engine.hasEquipment(item)) {
+      this.engine.pushToast('🏪', '尚未解锁该装备', '打开右上角「经营手账 → 装备商店」用金币购入即可使用！');
+      return;
+    }
+    if (this.reloadingWeapon && this.reloadingWeapon !== item) {
+      this.reloadingWeapon = null;
+      this.reloadTimer = 0;
+    }
     this.activeHotbarItem = item;
     this.fpvWeapons.setItem(item);
     if (item !== 'sniper' && this.isScoped) {
       this.setSniperScope(false);
     }
+    if (isFirearmId(item)) {
+      const stats = this.engine.getWeaponStats(item);
+      if (this.ammoInMag[item] > stats.magSize) {
+        this.ammoInMag[item] = stats.magSize;
+      }
+    }
     this.onHotbarChange?.(item);
   }
 
   public isWeaponEquipped(): boolean {
-    return (
-      this.activeHotbarItem === 'sniper' ||
-      this.activeHotbarItem === 'rifle' ||
-      this.activeHotbarItem === 'pistol'
-    );
+    return isFirearmId(this.activeHotbarItem);
+  }
+
+  public getAmmoState(): {
+    equipped: boolean;
+    weapon: FirearmId | null;
+    ammo: number;
+    maxAmmo: number;
+    reloading: boolean;
+    reloadProgress: number;
+  } {
+    if (!isFirearmId(this.activeHotbarItem)) {
+      return { equipped: false, weapon: null, ammo: 0, maxAmmo: 0, reloading: false, reloadProgress: 0 };
+    }
+    const w = this.activeHotbarItem;
+    const stats = this.engine.getWeaponStats(w);
+    const reloading = this.reloadingWeapon === w && this.reloadTimer > 0;
+    const progress = reloading ? Math.max(0, Math.min(1, 1 - this.reloadTimer / Math.max(0.1, this.reloadDuration))) : 0;
+    return {
+      equipped: true,
+      weapon: w,
+      ammo: Math.min(this.ammoInMag[w] ?? stats.magSize, stats.magSize),
+      maxAmmo: stats.magSize,
+      reloading,
+      reloadProgress: progress,
+    };
+  }
+
+  public startReload(): boolean {
+    if (!isFirearmId(this.activeHotbarItem)) return false;
+    const w = this.activeHotbarItem;
+    if (this.reloadingWeapon === w && this.reloadTimer > 0) return false;
+    const stats = this.engine.getWeaponStats(w);
+    if ((this.ammoInMag[w] ?? 0) >= stats.magSize) return false;
+    if (this.isScoped) this.setSniperScope(false);
+    this.reloadingWeapon = w;
+    this.reloadDuration = stats.reloadSec;
+    this.reloadTimer = stats.reloadSec;
+    this.engine.audio.unlock();
+    this.engine.audio.playReloadStart();
+    return true;
   }
 
   public isSniperScoped(): boolean {
@@ -698,69 +767,122 @@ export class Scene3DRenderer {
     return this.isScoped;
   }
 
-  /** Fires the currently equipped firearm (Sniper / Assault Rifle / Pistol) toward center reticle or clicked NDC */
+  /** Fires the currently equipped firearm with magazine consumption, multi-pellet spread, and HP damage! */
   public fireActiveWeapon(ndc?: THREE.Vector2): boolean {
-    if (!this.isWeaponEquipped() || this.fireCooldown > 0) return false;
-    const kind = this.activeHotbarItem as 'sniper' | 'rifle' | 'pistol';
+    if (!isFirearmId(this.activeHotbarItem) || this.fireCooldown > 0) return false;
+    const kind: FirearmId = this.activeHotbarItem;
+    if (this.reloadingWeapon === kind && this.reloadTimer > 0) return false;
+
+    const stats = this.engine.getWeaponStats(kind);
+    const curAmmo = this.ammoInMag[kind] ?? stats.magSize;
+    if (curAmmo <= 0) {
+      this.engine.audio.unlock();
+      this.engine.audio.playDryFire();
+      this.startReload();
+      return false;
+    }
+
+    this.ammoInMag[kind] = Math.max(0, curAmmo - 1);
     this.engine.audio.unlock();
-    this.fireCooldown = kind === 'sniper' ? 0.68 : kind === 'rifle' ? 0.16 : 0.24;
+    this.fireCooldown = stats.fireCooldown;
 
     if (kind === 'sniper') this.engine.audio.playSniperShot();
     else if (kind === 'rifle') this.engine.audio.playRifleShot();
+    else if (kind === 'shotgun') this.engine.audio.playShotgunShot();
+    else if (kind === 'smg') this.engine.audio.playSmgShot();
     else this.engine.audio.playPistolShot();
 
     this.fpvWeapons.triggerFire(kind);
     if (this.isFirstPerson) {
-      this.fpvPitchTarget = Math.min(0.68, this.fpvPitchTarget + (kind === 'sniper' ? 0.026 : 0.01));
+      this.fpvPitchTarget = Math.min(0.74, this.fpvPitchTarget + stats.recoilPitch);
     }
 
-    const aimNdc = ndc ?? new THREE.Vector2(0, 0);
-    this.raycaster.setFromCamera(aimNdc, this.camera);
-
+    const baseNdc = ndc ?? new THREE.Vector2(0, 0);
     const origin = this.isFirstPerson
       ? this.fpvWeapons.getMuzzleWorldPosition(this.camera)
       : new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.35, this.playerPos.z);
 
-    const targetHits = this.raycaster.intersectObjects(this.shootingRange.getShootableMeshes(), false);
-    if (targetHits.length > 0) {
-      const hit = targetHits[0];
-      const data = hit.object.userData as { targetId?: number; isBullseye?: boolean };
-      const distMeters = Math.max(1, hit.distance);
-      this.shootingRange.spawnTracer(origin, hit.point, data.isBullseye ? 0xffd24a : 0xfff3b0);
-      this.spawn3DBurst(hit.point, data.isBullseye ? 0xffd54a : 0xf06553, data.isBullseye ? 16 : 10);
+    let anyHit = false;
+    let totalHitCoins = 0;
+    let anyCritOrKill = false;
+    let lastDist = 0;
 
-      if (data.targetId !== undefined) {
-        const entry = this.shootingRange.markTargetHit(data.targetId);
-        if (entry) {
-          this.shootCombo = Math.min(8, this.shootCombo + 1);
-          this.shootComboTimer = 6.0;
-          const res = this.engine.recordTargetHit(
-            Boolean(data.isBullseye),
-            distMeters,
-            entry.label,
-            kind,
-          );
-          const comboBonus = this.shootCombo > 1 ? Math.round(res.coins * (this.shootCombo - 1) * 0.2) : 0;
-          if (comboBonus > 0) {
-            this.engine.state.coins += comboBonus;
+    for (let p = 0; p < stats.pellets; p++) {
+      const jitterX = stats.spread > 0 ? (Math.random() - 0.5) * 2 * stats.spread : 0;
+      const jitterY = stats.spread > 0 ? (Math.random() - 0.5) * 2 * stats.spread : 0;
+      const rayNdc = new THREE.Vector2(baseNdc.x + jitterX, baseNdc.y + jitterY);
+      this.raycaster.setFromCamera(rayNdc, this.camera);
+
+      const targetHits = this.raycaster.intersectObjects(this.shootingRange.getShootableMeshes(), false);
+      if (targetHits.length > 0) {
+        anyHit = true;
+        const hit = targetHits[0];
+        const data = hit.object.userData as { targetId?: number; isBullseye?: boolean };
+        const distMeters = Math.max(1, hit.distance);
+        lastDist = distMeters;
+        const isBullseye = Boolean(data.isBullseye);
+        this.shootingRange.spawnTracer(origin, hit.point, isBullseye ? 0xffd24a : 0xfff3b0);
+        this.spawn3DBurst(hit.point, isBullseye ? 0xffd54a : 0xf06553, isBullseye ? 12 : 6);
+
+        if (data.targetId !== undefined) {
+          const dmg = Math.round(stats.damage * (isBullseye ? 2.0 : 1.0));
+          const dmgRes = this.shootingRange.damageTarget(data.targetId, dmg);
+          if (dmgRes) {
+            if (dmgRes.destroyed) {
+              this.spawn3DBurst(hit.point, 0xffc83b, dmgRes.entry.kind === 'boss' ? 28 : 18);
+            }
+            this.damagePopups3D.push({
+              pos: hit.point.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.45, 0)),
+              text: dmgRes.destroyed
+                ? `💥 -${dmg} 击毁!`
+                : isBullseye
+                  ? `⚡ -${dmg} 暴击`
+                  : `-${dmg}`,
+              color: dmgRes.destroyed ? '#ffdf5e' : isBullseye ? '#ff9f43' : '#ff6b6b',
+              crit: isBullseye || dmgRes.destroyed,
+              life: 0,
+              maxLife: 0.95,
+            });
+
+            this.shootCombo = Math.min(8, this.shootCombo + 1);
+            this.shootComboTimer = 6.0;
+            const res = this.engine.recordTargetHit(
+              isBullseye,
+              distMeters,
+              dmgRes.entry.label,
+              kind,
+              dmgRes.destroyed,
+              dmgRes.entry.bountyMult,
+            );
+            const comboBonus =
+              this.shootCombo > 1 ? Math.round(res.coins * (this.shootCombo - 1) * 0.2) : 0;
+            if (comboBonus > 0) {
+              this.engine.state.coins += comboBonus;
+            }
+            totalHitCoins += res.coins + comboBonus;
+            if (isBullseye || dmgRes.destroyed || this.shootCombo >= 3) {
+              anyCritOrKill = true;
+            }
           }
-          this.onHitMarker?.(
-            Boolean(data.isBullseye) || this.shootCombo >= 3,
-            res.coins + comboBonus,
-            distMeters,
-          );
         }
+      } else {
+        const endPoint = this.raycaster.ray.origin
+          .clone()
+          .add(this.raycaster.ray.direction.clone().multiplyScalar(85));
+        this.shootingRange.spawnTracer(origin, endPoint, 0xffeaa0);
       }
-      return true;
     }
 
-    // Missed range targets: reset combo & draw crisp tracer beam out into the valley/sky
-    this.shootCombo = 0;
-    this.shootComboTimer = 0;
-    const endPoint = this.raycaster.ray.origin
-      .clone()
-      .add(this.raycaster.ray.direction.clone().multiplyScalar(85));
-    this.shootingRange.spawnTracer(origin, endPoint, 0xffeaa0);
+    if (anyHit) {
+      this.onHitMarker?.(anyCritOrKill, totalHitCoins, lastDist);
+    } else {
+      this.shootCombo = 0;
+      this.shootComboTimer = 0;
+    }
+
+    if (this.ammoInMag[kind] <= 0) {
+      this.startReload();
+    }
     return true;
   }
 
@@ -784,7 +906,7 @@ export class Scene3DRenderer {
   public triggerJump(): boolean {
     if (this.fishingVisual.active) return false;
     if (!this.isPlayerGrounded && this.coyoteTimer <= 0) return false;
-    this.playerVelY = 7.4;
+    this.playerVelY = 7.4 * this.engine.getJumpVelocityMultiplier();
     this.isPlayerGrounded = false;
     this.coyoteTimer = 0;
     this.engine.audio.unlock();
@@ -999,6 +1121,18 @@ export class Scene3DRenderer {
         return;
       } else if (e.key === '5') {
         this.setHotbarItem('pistol');
+        return;
+      } else if (e.key === '6') {
+        this.setHotbarItem('shotgun');
+        return;
+      } else if (e.key === '7') {
+        this.setHotbarItem('smg');
+        return;
+      } else if (e.code === 'KeyR' || lowerKey === 'r') {
+        if (this.isWeaponEquipped()) {
+          e.preventDefault();
+          this.startReload();
+        }
         return;
       } else if (e.code === 'KeyF' || lowerKey === 'f') {
         if (this.activeHotbarItem === 'sniper' || this.isScoped) {
@@ -1466,7 +1600,25 @@ export class Scene3DRenderer {
     this.foraging.update(this.elapsed, safeDt);
     this.wildlife.update(safeDt, this.elapsed);
     this.shootingRange.update(this.elapsed, safeDt);
-    this.fpvWeapons.update(safeDt, this.isFirstPerson, this.isScoped, this.playerWalkPhase > 0);
+    if (this.reloadingWeapon && this.reloadTimer > 0) {
+      this.reloadTimer -= safeDt;
+      if (this.reloadTimer <= 0) {
+        const w = this.reloadingWeapon;
+        const stats = this.engine.getWeaponStats(w);
+        this.ammoInMag[w] = stats.magSize;
+        this.reloadingWeapon = null;
+        this.reloadTimer = 0;
+        this.engine.audio.playReloadDone();
+      }
+    }
+    for (let i = this.damagePopups3D.length - 1; i >= 0; i--) {
+      const dp = this.damagePopups3D[i];
+      dp.life += safeDt;
+      dp.pos.y += safeDt * 1.45;
+      if (dp.life >= dp.maxLife) this.damagePopups3D.splice(i, 1);
+    }
+    const reloadProg = this.getAmmoState().reloadProgress;
+    this.fpvWeapons.update(safeDt, this.isFirstPerson, this.isScoped, this.playerWalkPhase > 0, reloadProg);
     if (this.fishingVisual.active) {
       const dip = this.fishingVisual.biting
         ? -0.09 + Math.sin(this.elapsed * 26) * 0.045
@@ -1508,7 +1660,7 @@ export class Scene3DRenderer {
       this.keysPressed.has('ShiftLeft') ||
       this.keysPressed.has('ShiftRight');
 
-    const walkSpeed = this.isFirstPerson ? 5.2 : 5.6;
+    const walkSpeed = (this.isFirstPerson ? 5.2 : 5.6) * this.engine.getMoveSpeedMultiplier();
     const runSpeed = walkSpeed * 1.62;
     const targetSpeed = isSprinting ? runSpeed : walkSpeed;
     const rawLen = Math.hypot(inputForward, inputRight);
@@ -2481,25 +2633,119 @@ export class Scene3DRenderer {
       ctx.restore();
     }
 
-    // 6. Subtle cozy center gaze dot in First-Person View
+    // 5.5 Target HP Bars (shown for damaged targets, armored/boss targets, or whenever holding a firearm)
+    const holdingGun = this.isWeaponEquipped();
+    for (const t of this.shootingRange.targets) {
+      if (!t.alive) continue;
+      const damaged = t.hp < t.maxHp;
+      const dist = this.camera.position.distanceTo(t.group.position);
+      const isSpecial = t.kind === 'boss' || t.kind === 'armor';
+      if (!damaged && !holdingGun && !isSpecial) continue;
+      if (dist > (t.kind === 'boss' ? 110 : holdingGun ? 85 : 52)) continue;
+      // Avoid showing undamaged northern target HP bars through the café cabin wall
+      if (
+        !damaged &&
+        this.isFirstPerson &&
+        this.playerPos.z > -1.5 &&
+        t.group.position.z < -8 &&
+        Math.abs(t.group.position.x - 2) < 9
+      ) {
+        continue;
+      }
+
+      const barWorld = new THREE.Vector3(
+        t.group.position.x,
+        t.group.position.y + t.barHeight,
+        t.group.position.z,
+      );
+      const pt = this.projectToScreen(barWorld);
+      if (!pt.visible) continue;
+
+      const ratio = Math.max(0, Math.min(1, t.hp / t.maxHp));
+      const bw = t.kind === 'boss' ? 96 : t.kind === 'armor' ? 66 : 52;
+      const bh = t.kind === 'boss' ? 8 : 6;
+      const fillCol = ratio > 0.55 ? '#66d17a' : ratio > 0.25 ? '#f5b841' : '#eb5757';
+
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.scale(dpr, dpr);
+
+      if (t.kind === 'boss' || damaged || (holdingGun && dist < 38)) {
+        ctx.font = t.kind === 'boss' ? '700 11px "Noto Sans SC", sans-serif' : '600 10px "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(20, 14, 10, 0.72)';
+        ctx.fillText(`${t.label} ${t.hp}/${t.maxHp}`, 0, -bh - 3);
+        ctx.fillStyle = t.kind === 'boss' ? '#ffe066' : '#fff8ec';
+        ctx.fillText(`${t.label} ${t.hp}/${t.maxHp}`, -0.5, -bh - 3.5);
+      }
+
+      ctx.fillStyle = 'rgba(24, 18, 14, 0.72)';
+      this.roundRect(ctx, -bw / 2 - 1.5, -bh / 2 - 1.5, bw + 3, bh + 3, 4);
+      ctx.fill();
+
+      ctx.fillStyle = fillCol;
+      if (ratio > 0) {
+        this.roundRect(ctx, -bw / 2, -bh / 2, Math.max(3, bw * ratio), bh, 3);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 5.6 Floating 3D Damage Numbers (-65 / ⚡ -130 暴击 / 💥 击毁!)
+    for (const dp of this.damagePopups3D) {
+      const pt = this.projectToScreen(dp.pos);
+      if (!pt.visible) continue;
+      const alpha = Math.max(0, 1 - dp.life / dp.maxLife);
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.scale(dpr, dpr);
+      ctx.globalAlpha = alpha;
+      ctx.font = dp.crit ? '800 15px "Noto Sans SC", sans-serif' : '700 13px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(30, 18, 12, 0.85)';
+      ctx.strokeText(dp.text, 0, 0);
+      ctx.fillStyle = dp.color;
+      ctx.fillText(dp.text, 0, 0);
+      ctx.restore();
+    }
+
+    // 6. Subtle cozy center gaze dot / tactical crosshair in First-Person View
     if (this.isFirstPerson) {
       const cx = this.overlayCanvas.width * 0.5;
       const cy = this.overlayCanvas.height * 0.5;
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(dpr, dpr);
-      const r = this.isGazingInteractive ? 6.5 : 3.5;
+      const r = this.isGazingInteractive ? 5.5 : 3.2;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fillStyle = this.isGazingInteractive
-        ? 'rgba(255, 224, 128, 0.92)'
-        : 'rgba(255, 252, 244, 0.72)';
+        ? 'rgba(255, 224, 128, 0.94)'
+        : 'rgba(255, 252, 244, 0.78)';
       ctx.fill();
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.6;
       ctx.strokeStyle = this.isGazingInteractive
         ? 'rgba(184, 92, 42, 0.9)'
-        : 'rgba(68, 48, 34, 0.45)';
+        : 'rgba(42, 32, 24, 0.55)';
       ctx.stroke();
+
+      if (holdingGun && !this.isScoped) {
+        const gap = this.isGazingInteractive ? 9 : 7;
+        const len = 6;
+        ctx.strokeStyle = this.isGazingInteractive ? '#ffd859' : 'rgba(255, 252, 244, 0.85)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-gap - len, 0);
+        ctx.lineTo(-gap, 0);
+        ctx.moveTo(gap, 0);
+        ctx.lineTo(gap + len, 0);
+        ctx.moveTo(0, -gap - len);
+        ctx.lineTo(0, -gap);
+        ctx.moveTo(0, gap);
+        ctx.lineTo(0, gap + len);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 

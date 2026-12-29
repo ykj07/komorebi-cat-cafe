@@ -715,6 +715,39 @@ export function buildWorldExpansion(): WorldExpansionRig {
     waterGroup.add(bGroup);
   });
 
+  // v11.0 Expanded Outer Island Groves (Western Highlands, Northern Ridge, Eastern Maple Woods)
+  const outerTrees: Array<[number, number, 'pine' | 'oak' | 'maple', number]> = [
+    [-46, -18, 'pine', 7.4],
+    [-48, -4, 'maple', 6.8],
+    [-45, 14, 'oak', 7.0],
+    [-34, -36, 'pine', 7.6],
+    [-18, -44, 'maple', 6.8],
+    [4, -45, 'oak', 7.2],
+    [28, -40, 'pine', 7.5],
+    [44, -22, 'maple', 6.9],
+    [47, -4, 'maple', 7.1],
+    [44, 14, 'oak', 6.8],
+    [38, 22, 'pine', 7.2],
+    [-36, 22, 'pine', 6.9],
+  ];
+  outerTrees.forEach(([tx, tz, kind, h], idx) => {
+    const tGroup = new THREE.Group();
+    tGroup.position.set(tx, 0, tz);
+    const glb =
+      kind === 'pine'
+        ? 'pine_tree_hd.glb'
+        : kind === 'maple'
+          ? 'maple_tree_hd.glb'
+          : 'oak_tree_hd.glb';
+    swapWithHighPolyGLB(tGroup, [], glb, {
+      targetHeight: h,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: idx * 1.4,
+    });
+    waterGroup.add(tGroup);
+  });
+
   const reedSpots: Array<[number, number]> = [
     [16.2, -25.2],
     [21.6, -24.0],

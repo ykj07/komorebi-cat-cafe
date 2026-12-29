@@ -45,6 +45,12 @@ function bootstrap(): void {
   const sensDownBtn = document.getElementById('btn-sens-down') as HTMLButtonElement | null;
   const sensUpBtn = document.getElementById('btn-sens-up') as HTMLButtonElement | null;
   const weaponActionRow = document.getElementById('weapon-action-row');
+  const ammoPill = document.getElementById('ammo-pill');
+  const ammoText = document.getElementById('ammo-text');
+  const ammoReloadTrack = document.getElementById('ammo-reload-track');
+  const ammoReloadFill = document.getElementById('ammo-reload-fill');
+  const reloadWeaponBtn = document.getElementById('btn-reload-weapon') as HTMLButtonElement | null;
+  const shopOpenBtn = document.getElementById('btn-shop-open') as HTMLButtonElement | null;
   const scopeToggleBtn = document.getElementById('btn-scope-toggle') as HTMLButtonElement | null;
   const fireWeaponBtn = document.getElementById('btn-fire-weapon') as HTMLButtonElement | null;
   const scopeOverlay = document.getElementById('sniper-scope-overlay');
@@ -82,7 +88,12 @@ function bootstrap(): void {
         btn.classList.toggle('is-active', btn.dataset.slot === item);
       });
     }
-    const isGun = item === 'sniper' || item === 'rifle' || item === 'pistol';
+    const isGun =
+      item === 'sniper' ||
+      item === 'rifle' ||
+      item === 'pistol' ||
+      item === 'shotgun' ||
+      item === 'smg';
     if (weaponActionRow) {
       weaponActionRow.hidden = !isGun;
     }
@@ -211,10 +222,36 @@ function bootstrap(): void {
           if (!slot) return;
           r3d.setHotbarItem(slot);
           // Selecting a firearm automatically invites the player into immersive First-Person View!
-          if ((slot === 'sniper' || slot === 'rifle' || slot === 'pistol') && !r3d.isInFirstPerson()) {
+          if (
+            (slot === 'sniper' ||
+              slot === 'rifle' ||
+              slot === 'pistol' ||
+              slot === 'shotgun' ||
+              slot === 'smg') &&
+            engine.hasEquipment(slot) &&
+            !r3d.isInFirstPerson()
+          ) {
             r3d.setFirstPerson(true);
           }
         });
+      });
+    }
+    const syncHotbarLocks = () => {
+      if (!hotbarDock) return;
+      hotbarDock.querySelectorAll<HTMLButtonElement>('.hotbar-slot').forEach((btn) => {
+        const slot = btn.dataset.slot;
+        if (slot === 'shotgun' || slot === 'smg') {
+          btn.classList.toggle('is-locked', !engine.hasEquipment(slot));
+        }
+      });
+    };
+    syncHotbarLocks();
+    engine.subscribe(syncHotbarLocks);
+
+    if (reloadWeaponBtn) {
+      reloadWeaponBtn.addEventListener('click', () => {
+        reloadWeaponBtn.blur();
+        r3d.startReload();
       });
     }
     if (scopeToggleBtn) {
@@ -254,6 +291,13 @@ function bootstrap(): void {
   };
 
   const ui = new UIController(engine, handleTakePhoto);
+  if (shopOpenBtn) {
+    shopOpenBtn.addEventListener('click', () => {
+      shopOpenBtn.blur();
+      audio.unlock();
+      ui.openShopTab();
+    });
+  }
 
   window.addEventListener('resize', () => renderer.resize());
   window.addEventListener('beforeunload', () => engine.saveNow());
@@ -280,6 +324,25 @@ function bootstrap(): void {
         scene3d.setJoystickInput(v.x, v.y);
       }
       scene3d.setFishingVisualState(fishing.getVisualState());
+      if (ammoPill && ammoText) {
+        const a = scene3d.getAmmoState();
+        if (a.equipped) {
+          if (a.reloading) {
+            ammoText.textContent = `🔄 换弹 ${Math.round(a.reloadProgress * 100)}%`;
+            ammoPill.classList.add('is-reloading');
+            ammoPill.classList.remove('is-low');
+            if (ammoReloadTrack && ammoReloadFill) {
+              ammoReloadTrack.hidden = false;
+              ammoReloadFill.style.width = `${Math.round(a.reloadProgress * 100)}%`;
+            }
+          } else {
+            ammoText.textContent = `🔫 ${a.ammo} / ${a.maxAmmo}`;
+            ammoPill.classList.remove('is-reloading');
+            ammoPill.classList.toggle('is-low', a.ammo <= Math.max(1, Math.floor(a.maxAmmo * 0.25)));
+            if (ammoReloadTrack) ammoReloadTrack.hidden = true;
+          }
+        }
+      }
       if (scopeRangeLabel && scene3d.isSniperScoped()) {
         const m = scene3d.getAimRangeMeters();
         scopeRangeLabel.textContent = m > 0 ? `🎯 锁定目标：${m} m` : '测距：自由瞄准中';

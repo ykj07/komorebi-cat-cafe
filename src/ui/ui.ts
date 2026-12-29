@@ -1,13 +1,14 @@
 import { ACHIEVEMENTS } from '../data/achievements.ts';
 import { CATS } from '../data/cats.ts';
+import { EQUIPMENT_CATALOG, getEquipmentActionCost, isFirearmId } from '../data/equipment.ts';
 import { CAT_ACCESSORIES, POSTCARDS, WEATHER_META } from '../data/extras.ts';
 import { RECIPES } from '../data/recipes.ts';
 import { BRANCH_META, UPGRADES, getUpgradeById } from '../data/upgrades.ts';
 import { FISH_DEFS, FORAGE_DEFS, FORAGE_LIST, SPECIAL_BREWS } from '../data/valleyGameplay.ts';
 import { GameEngine } from '../engine/game.ts';
-import type { BranchId, CatAccessoryId, ForageKind, SpecialBrewId, TimePhase } from '../types.ts';
+import type { BranchId, CatAccessoryId, EquipmentId, ForageKind, SpecialBrewId, TimePhase } from '../types.ts';
 
-type TabId = 'tree' | 'kitchen' | 'codex' | 'goals' | 'save';
+type TabId = 'tree' | 'shop' | 'kitchen' | 'codex' | 'goals' | 'save';
 
 const PHASE_LABELS: Record<TimePhase, { icon: string; name: string }> = {
   morning: { icon: '🌅', name: '清晨' },
@@ -121,6 +122,17 @@ export class UIController {
 
   public isJournalOpen(): boolean {
     return this.isDrawerOpen;
+  }
+
+  public openShopTab(): void {
+    this.activeTab = 'shop';
+    document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((b) => {
+      const active = b.dataset.tab === 'shop';
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    this.setDrawerOpen(true);
+    this.renderActivePanel(true);
   }
 
   private mustGet(id: string): HTMLElement {
@@ -239,6 +251,12 @@ export class UIController {
       } else if (action === 'buy-upgrade') {
         const id = actionEl.dataset.id;
         if (id) this.engine.buyUpgrade(id);
+      } else if (action === 'buy-equipment') {
+        const id = actionEl.dataset.id as EquipmentId | undefined;
+        if (id) {
+          this.engine.buyOrUpgradeEquipment(id);
+          this.renderActivePanel(true);
+        }
       } else if (action === 'craft-special') {
         const id = actionEl.dataset.id as SpecialBrewId | undefined;
         if (id) {
@@ -456,6 +474,7 @@ export class UIController {
       invSig,
       s.settings.lookSensitivity.toFixed(2),
       s.settings.invertLookY,
+      JSON.stringify(s.equipmentLevels),
       JSON.stringify(s.catCustomNames),
     ].join('|');
 
@@ -466,6 +485,8 @@ export class UIController {
 
     if (this.activeTab === 'tree') {
       this.panelBody.innerHTML = this.buildTreeHtml();
+    } else if (this.activeTab === 'shop') {
+      this.panelBody.innerHTML = this.buildShopHtml();
     } else if (this.activeTab === 'kitchen') {
       this.panelBody.innerHTML = this.buildKitchenHtml();
     } else if (this.activeTab === 'codex') {
@@ -479,6 +500,72 @@ export class UIController {
       const nextBox = document.getElementById('save-code-box') as HTMLTextAreaElement | null;
       if (nextBox && existingText) nextBox.value = existingText;
     }
+  }
+
+  private buildShopHtml(): string {
+    const coins = Math.floor(this.engine.state.coins);
+    const firearms = EQUIPMENT_CATALOG.filter((e) => e.kind === 'firearm');
+    const passives = EQUIPMENT_CATALOG.filter((e) => e.kind === 'passive');
+
+    const renderCard = (def: (typeof EQUIPMENT_CATALOG)[number]): string => {
+      const lv = this.engine.getEquipmentLevel(def.id);
+      const isMax = lv >= def.maxLevel;
+      const cost = getEquipmentActionCost(def, lv);
+      const canAfford = coins >= cost;
+      const statsHtml =
+        def.kind === 'firearm' && isFirearmId(def.id)
+          ? (() => {
+              const st = this.engine.getWeaponStats(def.id);
+              const dmgLabel = st.pellets > 1 ? `${st.damage}×${st.pellets}` : `${st.damage}`;
+              return `<div class="shop-stats-row"><span>💥 伤害 ${dmgLabel}</span><span>📦 弹夹 ${st.magSize}发</span><span>🔄 换弹 ${st.reloadSec}s</span></div>`;
+            })()
+          : `<div class="shop-stats-row"><span>✨ ${def.tag}</span><span>当前 Lv.${lv}/${def.maxLevel}</span></div>`;
+
+      const btnLabel = isMax
+        ? '已满级 ✓'
+        : lv === 0
+          ? `购买解锁 (${cost} 🪙)`
+          : `强化至 Lv.${lv + 1} (${cost} 🪙)`;
+
+      return `
+        <div class="shop-card ${lv === 0 ? 'is-unowned' : ''}">
+          <div class="shop-card-head">
+            <span class="shop-icon">${def.icon}</span>
+            <div class="shop-title-wrap">
+              <strong>${def.name} ${lv > 0 ? `<span class="shop-lv-badge">Lv.${lv}</span>` : '<span class="shop-lv-badge is-new">未解锁</span>'}</strong>
+              <small>${def.tag}</small>
+            </div>
+          </div>
+          <p class="shop-desc">${def.description}</p>
+          ${statsHtml}
+          <button
+            type="button"
+            class="${lv === 0 ? 'primary-btn' : 'secondary-btn'} full-width"
+            data-action="buy-equipment"
+            data-id="${def.id}"
+            ${isMax || !canAfford ? 'disabled' : ''}
+          >${btnLabel}</button>
+        </div>
+      `;
+    };
+
+    return `
+      <section class="panel-section">
+        <div class="section-head">
+          <h3>🏪 岛屿装备商店</h3>
+          <span class="meta-pill">🪙 ${coins} · 击毁 ${this.engine.state.totalTargetsDestroyed}</span>
+        </div>
+        <p class="section-tip">用金币购买新武器（霰弹枪 / 冲锋枪）或强化枪械伤害、弹夹容量与换弹速度；按 <strong>R</strong> 键随时换弹！</p>
+      </section>
+      <section class="panel-section">
+        <div class="section-head"><h3>🔫 枪械军火库</h3><span class="meta-pill">按键 3–7 切换</span></div>
+        <div class="shop-grid">${firearms.map(renderCard).join('')}</div>
+      </section>
+      <section class="panel-section">
+        <div class="section-head"><h3>🦺 战术与探索装备</h3><span class="meta-pill">全局生效</span></div>
+        <div class="shop-grid">${passives.map(renderCard).join('')}</div>
+      </section>
+    `;
   }
 
   private buildTreeHtml(): string {

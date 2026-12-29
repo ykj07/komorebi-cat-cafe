@@ -1997,3 +1997,164 @@ button {
     display: none;
   }
 }
+
+/* v11.0 Equipment Shop, Ammo Pill, Reload Bar & Locked Hotbar Slots */
+.shop-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(204, 134, 62, 0.45);
+  background: linear-gradient(135deg, #fff5dc, #fde3a7);
+  color: #7c4212;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(130, 82, 32, 0.14);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+.shop-toggle-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
+}
+.ammo-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 96px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(34, 24, 18, 0.86);
+  border: 1px solid rgba(255, 224, 150, 0.42);
+  color: #fff8e6;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.ammo-pill.is-low {
+  border-color: rgba(255, 102, 102, 0.9);
+  color: #ff9c9c;
+}
+.ammo-pill.is-reloading {
+  border-color: rgba(255, 212, 92, 0.9);
+  color: #ffe285;
+}
+.ammo-reload-track {
+  width: 78px;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.ammo-reload-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ffce54, #7ee081);
+  transition: width 0.05s linear;
+}
+.hotbar-slot.is-locked {
+  opacity: 0.46;
+  filter: grayscale(0.55);
+}
+.hotbar-slot.is-locked::after {
+  content: '🔒';
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 10px;
+}
+.shop-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.shop-card {
+  background: rgba(255, 252, 244, 0.92);
+  border: 1px solid rgba(186, 154, 114, 0.32);
+  border-radius: 14px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.shop-card.is-unowned {
+  border-style: dashed;
+  border-color: rgba(206, 142, 68, 0.65);
+  background: rgba(255, 249, 235, 0.95);
+}
+.shop-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.shop-icon {
+  font-size: 24px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(242, 224, 192, 0.55);
+  display: grid;
+  place-items: center;
+}
+.shop-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.shop-title-wrap strong {
+  font-size: 13.5px;
+  color: #4b311e;
+}
+.shop-title-wrap small {
+  font-size: 11.5px;
+  color: #8f6b47;
+}
+.shop-lv-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: #e9a34c;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.shop-lv-badge.is-new {
+  background: #7c8d9e;
+}
+.shop-desc {
+  margin: 0;
+  font-size: 12px;
+  color: #6b523d;
+  line-height: 1.45;
+}
+.shop-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5b4029;
+  background: rgba(244, 232, 208, 0.6);
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+
+/* v11.0 self-iteration polish: keep all 6 journal tabs on a single crisp row & prevent nearby-action overlap in FPV */
+.tab-nav {
+  flex-wrap: nowrap !important;
+  gap: 4px !important;
+  padding: 8px 10px !important;
+}
+.tab-nav .tab-btn {
+  padding: 6px 6px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+}
+.nearby-action-fab {
+  bottom: 186px !important;
+}

@@ -82,6 +82,15 @@
             <button id="btn-sfx" type="button" class="icon-btn" title="切换音效与雨声">🔔</button>
             <button id="btn-bgm" type="button" class="icon-btn" title="切换治愈八音盒背景音">🎵</button>
             <button
+              id="btn-shop-open"
+              type="button"
+              class="shop-toggle-btn"
+              title="打开装备商店：购买新枪械、强化伤害/弹夹与探索装备"
+            >
+              <span>🏪</span>
+              <span>商店</span>
+            </button>
+            <button
               id="btn-journal-toggle"
               type="button"
               class="journal-toggle-btn"
@@ -224,11 +233,20 @@
             <button id="btn-sens-up" type="button" class="fpv-sens-btn" title="提高视角灵敏度">+</button>
           </div>
           <div id="weapon-action-row" class="weapon-action-row" hidden>
+            <div id="ammo-pill" class="ammo-pill" title="当前弹夹余弹（按 R 键换弹）">
+              <span id="ammo-text">🔫 5 / 5</span>
+              <div id="ammo-reload-track" class="ammo-reload-track" hidden>
+                <div id="ammo-reload-fill" class="ammo-reload-fill"></div>
+              </div>
+            </div>
+            <button id="btn-reload-weapon" type="button" class="weapon-pill" title="立即更换弹夹（快捷键 R）">
+              🔄 换弹 (R)
+            </button>
             <button id="btn-scope-toggle" type="button" class="weapon-pill" hidden title="切换 4× 光学狙击镜（右键或 F 键）">
               🔭 开镜 (F)
             </button>
             <button id="btn-fire-weapon" type="button" class="weapon-pill is-fire" title="开火射击靶场与海面浮标（第一视角左键）">
-              💥 开火射击
+              💥 开火
             </button>
           </div>
           <div class="hotbar-slots" role="toolbar" aria-label="快捷物品槽">
@@ -242,12 +260,12 @@
               <span class="slot-icon">🎣</span>
               <span class="slot-name">钓竿</span>
             </button>
-            <button type="button" class="hotbar-slot" data-slot="sniper" title="栓动狙击步枪 · 支持 4× 开镜 (按键 3)">
+            <button type="button" class="hotbar-slot" data-slot="sniper" title="AWP 狙击步枪 · 支持 4× 开镜 (按键 3)">
               <span class="slot-key">3</span>
               <span class="slot-icon">🎯</span>
               <span class="slot-name">狙击枪</span>
             </button>
-            <button type="button" class="hotbar-slot" data-slot="rifle" title="精准突击步枪 (按键 4)">
+            <button type="button" class="hotbar-slot" data-slot="rifle" title="AK-47 突击步枪 (按键 4)">
               <span class="slot-key">4</span>
               <span class="slot-icon">🔫</span>
               <span class="slot-name">步枪</span>
@@ -256,6 +274,16 @@
               <span class="slot-key">5</span>
               <span class="slot-icon">🔫</span>
               <span class="slot-name">手枪</span>
+            </button>
+            <button type="button" class="hotbar-slot is-locked" data-slot="shotgun" title="M870 霰弹枪 · 商店购买解锁 (按键 6)">
+              <span class="slot-key">6</span>
+              <span class="slot-icon">💥</span>
+              <span class="slot-name">霰弹</span>
+            </button>
+            <button type="button" class="hotbar-slot is-locked" data-slot="smg" title="MP7 冲锋枪 · 商店购买解锁 (按键 7)">
+              <span class="slot-key">7</span>
+              <span class="slot-icon">⚡</span>
+              <span class="slot-name">冲锋</span>
             </button>
           </div>
         </div>
@@ -295,6 +323,15 @@
             data-tab="tree"
           >
             升级树 <span id="badge-tree" class="tab-badge" hidden>0</span>
+          </button>
+          <button
+            id="tab-btn-shop"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            data-tab="shop"
+          >
+            🏪 商店
           </button>
           <button
             id="tab-btn-kitchen"

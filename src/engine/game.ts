@@ -1,4 +1,10 @@
 import { ACHIEVEMENTS } from '../data/achievements.ts';
+import {
+  getEquipmentActionCost,
+  getEquipmentDef,
+  getWeaponRuntimeStats,
+  type WeaponRuntimeStats,
+} from '../data/equipment.ts';
 import { CATS, getCatById } from '../data/cats.ts';
 import {
   CAT_ACCESSORIES,
@@ -15,6 +21,8 @@ import type {
   CatAccessoryId,
   CatEntity,
   CropType,
+  EquipmentId,
+  FirearmId,
   FishId,
   FloatingText,
   ForageKind,
@@ -862,31 +870,96 @@ export class GameEngine {
     return { coins, hearts, isNew };
   }
 
+  public getEquipmentLevel(id: EquipmentId): number {
+    return Math.max(0, Math.floor(this.state.equipmentLevels[id] ?? 0));
+  }
+
+  public hasEquipment(id: EquipmentId): boolean {
+    return this.getEquipmentLevel(id) > 0 || this.state.unlockedEquipment.includes(id);
+  }
+
+  public getWeaponStats(id: FirearmId): WeaponRuntimeStats {
+    return getWeaponRuntimeStats(
+      id,
+      Math.max(1, this.getEquipmentLevel(id)),
+      this.getEquipmentLevel('tac_vest'),
+      this.getEquipmentLevel('hollow_ammo'),
+    );
+  }
+
+  public getMoveSpeedMultiplier(): number {
+    return 1 + this.getEquipmentLevel('sprint_boots') * 0.14;
+  }
+
+  public getJumpVelocityMultiplier(): number {
+    return 1 + this.getEquipmentLevel('sprint_boots') * 0.1;
+  }
+
+  public buyOrUpgradeEquipment(id: EquipmentId): boolean {
+    const def = getEquipmentDef(id);
+    const curLv = this.getEquipmentLevel(id);
+    if (curLv >= def.maxLevel) return false;
+    const cost = getEquipmentActionCost(def, curLv);
+    if (this.state.coins < cost) return false;
+
+    this.audio.unlock();
+    this.state.coins -= cost;
+    const nextLv = curLv + 1;
+    this.state.equipmentLevels[id] = nextLv;
+    if (!this.state.unlockedEquipment.includes(id)) {
+      this.state.unlockedEquipment.push(id);
+    }
+    this.audio.playCoin();
+    this.audio.playSparkle();
+    this.pushToast(
+      def.icon,
+      curLv === 0 ? `已购入新装备：${def.name}！` : `装备强化成功：${def.name} Lv.${nextLv}`,
+      curLv === 0 && def.slotNumber
+        ? `已加入 ${def.slotNumber} 号物品栏，按 ${def.slotNumber} 键立即切换！`
+        : `${def.tag} 已生效`,
+    );
+    this.saveNow();
+    this.notify();
+    return true;
+  }
+
   public recordTargetHit(
     bullseye: boolean,
     distanceMeters: number,
     targetLabel: string,
-    weaponKind: 'sniper' | 'rifle' | 'pistol',
+    weaponKind: FirearmId,
+    destroyed = true,
+    bountyMult = 1,
   ): { coins: number } {
     this.audio.unlock();
     this.state.totalTargetsHit += 1;
-    let base = bullseye ? 34 : 18;
+    if (destroyed) this.state.totalTargetsDestroyed += 1;
+
+    let base = destroyed ? (bullseye ? 42 : 26) : (bullseye ? 9 : 4);
+    base = Math.round(base * bountyMult);
     if (weaponKind === 'sniper' && distanceMeters >= 24) {
       base = Math.round(base * (1 + Math.min(0.85, (distanceMeters - 18) * 0.025)));
     }
-    if (this.hasUpgrade('angler_sniper_scope')) base = Math.round(base * 1.8);
-    if (this.hasUpgrade('angler_legend_lure')) base = Math.round(base * 1.6);
+    if (this.hasUpgrade('angler_sniper_scope')) base = Math.round(base * 1.45);
+    if (this.hasUpgrade('angler_legend_lure')) base = Math.round(base * 1.35);
+    if (destroyed && bountyMult >= 2 && this.getEquipmentLevel('hollow_ammo') > 0) {
+      base = Math.round(base * (1 + this.getEquipmentLevel('hollow_ammo') * 0.18));
+    }
 
-    const coins = Math.max(10, base);
+    const coins = Math.max(destroyed ? 12 : 3, base);
     this.addCoins(coins);
-    this.addCozyMeter(bullseye ? 8 : 4);
-    this.audio.playTargetHit(bullseye);
+    this.addCozyMeter(destroyed ? (bullseye ? 9 : 5) : 2);
+    this.audio.playTargetHit(bullseye || destroyed);
 
-    if (bullseye || distanceMeters >= 28) {
+    if (destroyed && (bullseye || distanceMeters >= 28 || bountyMult >= 2)) {
       this.pushToast(
-        '🎯',
-        bullseye ? `正中红心！${targetLabel}` : `远距命中！${targetLabel}`,
-        `${distanceMeters.toFixed(0)}米 · 靶场赏金 +${coins} 🪙`,
+        bountyMult >= 2 ? '💥' : '🎯',
+        bountyMult >= 2
+          ? `击毁强敌！${targetLabel}`
+          : bullseye
+            ? `正中红心击毁！${targetLabel}`
+            : `远距击毁！${targetLabel}`,
+        `${distanceMeters.toFixed(0)}米 · 赏金 +${coins} 🪙`,
       );
     }
     this.notify();

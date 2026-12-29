@@ -2,7 +2,13 @@ export type BranchId = 'craft' | 'garden' | 'cats' | 'decor' | 'angler';
 
 export type WaterZone = 'freshwater' | 'saltwater';
 
-export type HotbarItemId = 'hand' | 'rod' | 'sniper' | 'rifle' | 'pistol';
+export type FirearmId = 'sniper' | 'rifle' | 'pistol' | 'shotgun' | 'smg';
+
+export type GearPassiveId = 'sprint_boots' | 'tac_vest' | 'pro_rod' | 'hollow_ammo';
+
+export type EquipmentId = FirearmId | GearPassiveId;
+
+export type HotbarItemId = 'hand' | 'rod' | FirearmId;
 
 export type TimePhase = 'morning' | 'afternoon' | 'sunset' | 'night';
 
@@ -234,6 +240,9 @@ export interface GameSaveState {
   totalForaged: number;
   totalSpecialsBrewed: number;
   totalTargetsHit: number;
+  totalTargetsDestroyed: number;
+  unlockedEquipment: EquipmentId[];
+  equipmentLevels: Record<string, number>;
   specialBuffId: SpecialBrewId | null;
   specialBuffRemaining: number;
   stats: GameStats;

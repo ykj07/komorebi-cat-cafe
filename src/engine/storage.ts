@@ -59,6 +59,9 @@ export function createInitialSaveState(): GameSaveState {
     totalForaged: 0,
     totalSpecialsBrewed: 0,
     totalTargetsHit: 0,
+    totalTargetsDestroyed: 0,
+    unlockedEquipment: ['sniper', 'rifle', 'pistol'],
+    equipmentLevels: { sniper: 1, rifle: 1, pistol: 1 },
     specialBuffId: null,
     specialBuffRemaining: 0,
     stats: {
@@ -198,6 +201,17 @@ export function sanitizeSaveState(raw: unknown): GameSaveState | null {
       typeof data.totalTargetsHit === 'number'
         ? Math.max(0, Math.floor(data.totalTargetsHit))
         : 0,
+    totalTargetsDestroyed:
+      typeof data.totalTargetsDestroyed === 'number'
+        ? Math.max(0, Math.floor(data.totalTargetsDestroyed))
+        : 0,
+    unlockedEquipment: Array.isArray(data.unlockedEquipment)
+      ? Array.from(new Set([...base.unlockedEquipment, ...data.unlockedEquipment]))
+      : [...base.unlockedEquipment],
+    equipmentLevels:
+      data.equipmentLevels && typeof data.equipmentLevels === 'object'
+        ? { ...base.equipmentLevels, ...data.equipmentLevels }
+        : { ...base.equipmentLevels },
     specialBuffId:
       typeof data.specialBuffId === 'string'
         ? (data.specialBuffId as GameSaveState['specialBuffId'])

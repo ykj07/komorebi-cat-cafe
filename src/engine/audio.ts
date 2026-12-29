@@ -173,6 +173,34 @@ export class AudioEngine {
     this.playTone(135, 0.08, 'sine', 0.045, 0, 62);
   }
 
+  public playReloadStart(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(320, 0.06, 'square', 0.035, 0, 180);
+    this.playTone(210, 0.07, 'triangle', 0.04, 0.09, 140);
+  }
+
+  public playReloadDone(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(420, 0.05, 'triangle', 0.045, 0, 620);
+    this.playTone(680, 0.08, 'sine', 0.05, 0.07, 880);
+  }
+
+  public playDryFire(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(540, 0.03, 'square', 0.03, 0, 260);
+  }
+
+  public playShotgunShot(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(150, 0.24, 'sawtooth', 0.12, 0, 38);
+    this.playTone(260, 0.16, 'square', 0.08, 0.01, 55);
+  }
+
+  public playSmgShot(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(420, 0.06, 'sawtooth', 0.06, 0, 120);
+  }
+
   public playCoin(): void {
     if (!this.sfxEnabled) return;
     this.playTone(659.25, 0.14, 'triangle', 0.075, 0);
