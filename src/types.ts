@@ -1,4 +1,8 @@
-export type BranchId = 'craft' | 'garden' | 'cats' | 'decor';
+export type BranchId = 'craft' | 'garden' | 'cats' | 'decor' | 'angler';
+
+export type WaterZone = 'freshwater' | 'saltwater';
+
+export type HotbarItemId = 'hand' | 'rod' | 'sniper' | 'rifle' | 'pistol';
 
 export type TimePhase = 'morning' | 'afternoon' | 'sunset' | 'night';
 
@@ -139,10 +143,20 @@ export type ForageKind = 'truffle' | 'blueberry' | 'honeycomb' | 'pinecone';
 export type FishId =
   | 'koi_fry'
   | 'amber_crucian'
-  | 'sakura_trout'
   | 'moss_crab'
+  | 'jade_perch'
+  | 'sakura_trout'
+  | 'moon_eel'
   | 'starlight_glass'
-  | 'sunlight_dragon_koi';
+  | 'sunlight_dragon_koi'
+  | 'sea_sardine'
+  | 'coral_clownfish'
+  | 'silver_mackerel'
+  | 'golden_bream'
+  | 'reef_grouper'
+  | 'azure_flyingfish'
+  | 'bluefin_tuna'
+  | 'starlight_manta';
 
 export type SpecialBrewId =
   | 'truffle_latte'
@@ -164,6 +178,7 @@ export interface FishDef {
   id: FishId;
   name: string;
   icon: string;
+  water: WaterZone;
   rarity: '普通' | '稀有' | '传说';
   color: string;
   coinReward: number;
@@ -209,13 +224,14 @@ export interface GameSaveState {
   activeQuests: ActiveQuest[];
   questsCompleted: number;
   plots: PlotState[];
-  // v7.0 Valley Foraging, Fishing & Special Kitchen
+  // v7.0–v8.0 Valley Foraging, Dual-Water Fishing, Special Kitchen & Range
   inventory: Record<ForageKind, number>;
   fishStock: number;
   fishCaught: Record<string, number>;
   totalFishCaught: number;
   totalForaged: number;
   totalSpecialsBrewed: number;
+  totalTargetsHit: number;
   specialBuffId: SpecialBrewId | null;
   specialBuffRemaining: number;
   stats: GameStats;

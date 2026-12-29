@@ -245,6 +245,9 @@ export class UIController {
           this.engine.craftSpecialBrew(id);
           this.renderActivePanel(true);
         }
+      } else if (action === 'sell-fish-stock') {
+        this.engine.sellAllFishStock();
+        this.renderActivePanel(true);
       } else if (action === 'pet-cat') {
         const id = actionEl.dataset.id;
         if (id) this.engine.petCatById(id);
@@ -458,7 +461,7 @@ export class UIController {
   }
 
   private buildTreeHtml(): string {
-    const branches: BranchId[] = ['craft', 'garden', 'cats', 'decor'];
+    const branches: BranchId[] = ['craft', 'garden', 'cats', 'decor', 'angler'];
     const branchPills = branches
       .map((b) => {
         const meta = BRANCH_META[b];
@@ -720,13 +723,24 @@ export class UIController {
 
     const catBonusPct = Math.round((this.engine.getCatBonusMultiplier() - 1) * 100);
     const uniqueFish = this.engine.getUniqueFishCount();
-    const fishBonusPct = uniqueFish * 8;
+    const fishBonusPct = (uniqueFish * 1.5).toFixed(1).replace(/\.0$/, '');
+    const freshwaterFish = FISH_DEFS.filter((f) => f.water === 'freshwater');
+    const saltwaterFish = FISH_DEFS.filter((f) => f.water === 'saltwater');
+    const freshUnlocked = freshwaterFish.filter((f) => (this.engine.state.fishCaught[f.id] ?? 0) > 0).length;
+    const saltUnlocked = saltwaterFish.filter((f) => (this.engine.state.fishCaught[f.id] ?? 0) > 0).length;
+    const stockCount = this.engine.state.fishStock;
+    const stockValue = stockCount * this.engine.getFishMarketStockPrice();
 
-    const fishHtml = FISH_DEFS.map((f) => {
+    const renderFishCard = (f: (typeof FISH_DEFS)[number]) => {
       const count = this.engine.state.fishCaught[f.id] ?? 0;
       const caught = count > 0;
       const rarityCls =
         f.rarity === '传说' ? 'is-legend' : f.rarity === '稀有' ? 'is-rare' : 'is-common';
+      const sellHint = Math.round(f.coinReward * this.engine.getFishPriceMultiplier(f.water));
+      const lockHint =
+        f.water === 'saltwater'
+          ? '向南前往碧蓝海岸「海钓灯塔栈桥」抛竿即可解锁！'
+          : '前往东岸「荷塘垂钓小栈」按 E 抛竿即可解锁！';
       return `
         <article class="entry-card ${caught ? '' : 'is-locked'}">
           <div class="detail-icon" style="background:${caught ? `${f.color}26` : ''};">${
@@ -734,22 +748,41 @@ export class UIController {
           }</div>
           <div class="entry-main">
             <div class="entry-head">
-              <strong>${caught ? f.name : '未钓获的荷塘鱼儿'}</strong>
-              <span class="rarity-pill ${rarityCls}">${f.rarity}${caught ? ` ×${count}` : ''}</span>
+              <strong>${caught ? f.name : f.water === 'saltwater' ? '未钓获的咸水海鱼' : '未钓获的淡水鱼儿'}</strong>
+              <span class="rarity-pill ${rarityCls}">${f.rarity}${caught ? ` ×${count} · ${sellHint}🪙` : ''}</span>
             </div>
-            <p class="entry-desc">${
-              caught ? f.lore : '前往东岸荷塘木栈桥按 E 抛竿垂钓即可解锁此图鉴！'
-            }</p>
+            <p class="entry-desc">${caught ? f.lore : lockHint}</p>
           </div>
         </article>
       `;
-    }).join('');
+    };
+
+    const fishMarketHtml = `
+      <div class="fish-market-bar">
+        <div>
+          <strong>⛵ 渔市收购站 · 鲜鱼库存 ${stockCount} 尾</strong>
+          <small>每解锁 1 种鱼全店永久 +1.5%（共 ${uniqueFish}/${FISH_DEFS.length} · +${fishBonusPct}%）· 钓鱼换金币点亮升级树</small>
+        </div>
+        <button
+          type="button"
+          class="primary-btn"
+          data-action="sell-fish-stock"
+          ${stockCount > 0 ? '' : 'disabled'}
+        >
+          ${stockCount > 0 ? `卖出 +${formatNum(stockValue)} 🪙` : '暂无库存'}
+        </button>
+      </div>
+    `;
 
     return `
       <h2 class="section-heading">猫咪员工与换装 <small>${unlockedCats}/${CATS.length} · 羁绊加成 +${catBonusPct}%</small></h2>
       <div class="card-stack">${catsHtml}</div>
-      <h2 class="section-heading">荷塘垂钓图鉴 <small>${uniqueFish}/${FISH_DEFS.length} · 永久营业 +${fishBonusPct}%</small></h2>
-      <div class="card-stack">${fishHtml}</div>
+      <h2 class="section-heading">垂钓图鉴与渔市 <small>${uniqueFish}/${FISH_DEFS.length} · 永久营业 +${fishBonusPct}%</small></h2>
+      ${fishMarketHtml}
+      <h2 class="section-heading">🏞️ 淡水鱼图鉴 · 荷塘溪流 <small>${freshUnlocked}/${freshwaterFish.length}</small></h2>
+      <div class="card-stack">${freshwaterFish.map(renderFishCard).join('')}</div>
+      <h2 class="section-heading">🌊 咸水海鱼图鉴 · 碧蓝海岸 <small>${saltUnlocked}/${saltwaterFish.length}</small></h2>
+      <div class="card-stack">${saltwaterFish.map(renderFishCard).join('')}</div>
       <h2 class="section-heading">林间明信片墙 <small>${collectedCount} / ${POSTCARDS.length}</small></h2>
       <div class="card-stack">${postcardsHtml}</div>
       <h2 class="section-heading">森间饮品与甜点 <small>${unlockedRecipes} / ${RECIPES.length}</small></h2>
@@ -927,8 +960,12 @@ export class UIController {
           <strong>${this.engine.state.totalForaged} 份</strong>
         </div>
         <div class="stat-tile">
-          <span>荷塘垂钓收获</span>
+          <span>溪海垂钓收获</span>
           <strong>${this.engine.state.totalFishCaught} 条</strong>
+        </div>
+        <div class="stat-tile">
+          <span>靶场狙击命中</span>
+          <strong>${this.engine.state.totalTargetsHit} 次</strong>
         </div>
       </div>
 

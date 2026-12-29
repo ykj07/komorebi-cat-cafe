@@ -58,6 +58,7 @@ export function createInitialSaveState(): GameSaveState {
     totalFishCaught: 0,
     totalForaged: 0,
     totalSpecialsBrewed: 0,
+    totalTargetsHit: 0,
     specialBuffId: null,
     specialBuffRemaining: 0,
     stats: {
@@ -190,6 +191,10 @@ export function sanitizeSaveState(raw: unknown): GameSaveState | null {
     totalSpecialsBrewed:
       typeof data.totalSpecialsBrewed === 'number'
         ? Math.max(0, Math.floor(data.totalSpecialsBrewed))
+        : 0,
+    totalTargetsHit:
+      typeof data.totalTargetsHit === 'number'
+        ? Math.max(0, Math.floor(data.totalTargetsHit))
         : 0,
     specialBuffId:
       typeof data.specialBuffId === 'string'

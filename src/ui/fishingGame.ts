@@ -1,22 +1,24 @@
 import { rollRandomFish } from '../data/valleyGameplay.ts';
 import type { GameEngine } from '../engine/game.ts';
-import type { FishDef } from '../types.ts';
+import type { FishDef, WaterZone } from '../types.ts';
 
 type FishingPhase = 'idle' | 'waiting' | 'reeling' | 'result';
 
 export interface FishingVisualState {
   active: boolean;
   biting: boolean;
+  zone: WaterZone;
 }
 
 /**
- * Cozy Pond Fishing Mini-Game Overlay Controller.
- * Keeps the live 3D pond & animated red-white bobber visible behind a compact bottom-center parchment panel.
+ * Dual-Water Fishing Mini-Game Controller (Freshwater Lotus Pond + Saltwater Sunlit Ocean Pier).
+ * Keeps the live 3D water & animated red-white bobber visible directly above the compact parchment panel.
  */
 export class FishingController {
   private engine: GameEngine;
-  private onSplash?: () => void;
+  private onSplash?: (zone: WaterZone) => void;
   private modalEl: HTMLElement;
+  private titleEl: HTMLElement | null;
   private statusEl: HTMLElement;
   private trackWrapEl: HTMLElement;
   private sweetZoneEl: HTMLElement;
@@ -26,19 +28,21 @@ export class FishingController {
   private closeBtn: HTMLButtonElement;
 
   private phase: FishingPhase = 'idle';
+  private zone: WaterZone = 'freshwater';
   private currentFish: FishDef | null = null;
   private waitTimer = 0;
-  private cursorPos = 0.5; // 0..1
+  private cursorPos = 0.5;
   private cursorDir = 1;
   private cursorSpeed = 1.15;
   private sweetStart = 0.35;
   private sweetWidth = 0.25;
 
-  constructor(engine: GameEngine, onSplash?: () => void) {
+  constructor(engine: GameEngine, onSplash?: (zone: WaterZone) => void) {
     this.engine = engine;
     this.onSplash = onSplash;
 
     this.modalEl = this.mustGet('fishing-modal');
+    this.titleEl = this.modalEl.querySelector('.fishing-head strong');
     this.statusEl = this.mustGet('fishing-status');
     this.trackWrapEl = this.mustGet('fishing-track-wrap');
     this.sweetZoneEl = this.mustGet('fishing-sweet-zone');
@@ -83,11 +87,17 @@ export class FishingController {
     return {
       active: this.phase !== 'idle',
       biting: this.phase === 'reeling',
+      zone: this.zone,
     };
   }
 
-  public open(): void {
+  public open(zone: WaterZone = 'freshwater'): void {
     this.engine.audio.unlock();
+    this.zone = zone;
+    if (this.titleEl) {
+      this.titleEl.textContent =
+        zone === 'saltwater' ? '🌊 海钓灯塔栈桥 · 咸水海域' : '🏞️ 荷塘垂钓小栈 · 淡水水域';
+    }
     this.modalEl.hidden = false;
     this.castLine();
   }
@@ -100,20 +110,28 @@ export class FishingController {
   private castLine(): void {
     this.phase = 'waiting';
     const isNight = this.engine.getTimePhase() === 'night' || this.engine.getTimePhase() === 'sunset';
-    this.currentFish = rollRandomFish(isNight);
-    this.waitTimer = 1.0 + Math.random() * 1.1;
-    this.sweetWidth = this.currentFish.sweetZoneWidth;
-    this.sweetStart = 0.2 + Math.random() * (0.6 - this.sweetWidth);
+    const hasOceanRod = this.engine.hasUpgrade('angler_ocean_rod');
+    const hasLegendLure = this.engine.hasUpgrade('angler_legend_lure');
+    const hasBambooRod = this.engine.hasUpgrade('angler_bamboo_rod');
+
+    this.currentFish = rollRandomFish(this.zone, isNight, hasOceanRod, hasLegendLure);
+    this.waitTimer = 0.9 + Math.random() * 1.05;
+    this.sweetWidth = Math.min(0.42, this.currentFish.sweetZoneWidth * (hasBambooRod ? 1.2 : 1.0));
+    this.sweetStart = 0.16 + Math.random() * (0.68 - this.sweetWidth);
     this.cursorPos = 0.08;
     this.cursorDir = 1;
-    this.cursorSpeed = this.currentFish.rarity === '传说' ? 1.55 : this.currentFish.rarity === '稀有' ? 1.3 : 1.05;
+    this.cursorSpeed =
+      this.currentFish.rarity === '传说' ? 1.52 : this.currentFish.rarity === '稀有' ? 1.28 : 1.05;
 
     this.trackWrapEl.hidden = true;
-    this.statusEl.textContent = '🎣 已抛竿入水，静静等待浮漂下沉…';
+    this.statusEl.textContent =
+      this.zone === 'saltwater'
+        ? '🌊 海竿已远抛入碧海，等待咸水大鱼咬钩…'
+        : '🎣 已抛竿入荷塘，静静等待浮漂下沉…';
     this.actionBtn.textContent = '耐心等待中…';
     this.actionBtn.disabled = true;
     this.engine.audio.playWater();
-    this.onSplash?.();
+    this.onSplash?.(this.zone);
   }
 
   private startBite(): void {
@@ -131,7 +149,7 @@ export class FishingController {
     this.actionBtn.textContent = '立刻收杆！(空格 / E)';
     this.actionBtn.disabled = false;
     this.engine.audio.playSparkle();
-    this.onSplash?.();
+    this.onSplash?.(this.zone);
   }
 
   private handleActionPress(): void {
@@ -146,15 +164,16 @@ export class FishingController {
     const perfHalf = this.sweetWidth * 0.2;
 
     this.phase = 'result';
-    this.onSplash?.();
+    this.onSplash?.(this.zone);
 
     if (this.cursorPos >= this.sweetStart && this.cursorPos <= sweetEnd) {
       const perfect = Math.abs(this.cursorPos - center) <= perfHalf;
       const res = this.engine.recordFishCatch(this.currentFish.id, perfect);
-      this.statusEl.innerHTML = `<strong>${this.currentFish.icon} 钓到「${this.currentFish.name}」${
+      const waterTag = this.currentFish.water === 'saltwater' ? '咸水' : '淡水';
+      this.statusEl.innerHTML = `<strong>${this.currentFish.icon} [${waterTag}] 钓到「${this.currentFish.name}」${
         perfect ? '✨ 完美收杆！' : '！'
-      }</strong><br/><small>+${res.coins} 🪙 · +${res.hearts} 💖${
-        res.isNew ? ' · 🆕 新图鉴全店收益永久 +8%！' : ''
+      }</strong><br/><small>卖出 +${res.coins} 🪙（可升升级树）· +${res.hearts} 💖${
+        res.isNew ? ' · 🆕 新图鉴 +1.5%' : ''
       }</small>`;
     } else {
       this.engine.audio.playWater();

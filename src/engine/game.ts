@@ -70,7 +70,7 @@ const VISITOR_SPECIES: VisitorSpecies[] = ['shiba', 'fox', 'bunny', 'bear', 'owl
 const WEATHER_CYCLE: WeatherType[] = ['sunny', 'rainy', 'blossom', 'snowy'];
 const SPECIAL_GUEST_IDS: SpecialGuestId[] = ['owl_poet', 'deer_postman', 'raccoon_critic'];
 
-export type ValleyLandmarkId = 'koi' | 'campfire' | 'well' | 'telescope' | 'picnic';
+export type ValleyLandmarkId = 'koi' | 'ocean_pier' | 'campfire' | 'well' | 'telescope' | 'picnic';
 
 export interface ToastMessage {
   id: number;
@@ -111,6 +111,7 @@ export class GameEngine {
   public pendingToasts: ToastMessage[] = [];
   public landmarkCooldowns: Record<ValleyLandmarkId, number> = {
     koi: 0,
+    ocean_pier: 0,
     campfire: 0,
     well: 0,
     telescope: 0,
@@ -261,10 +262,10 @@ export class GameEngine {
     if (this.state.criticRushRemaining > 0) {
       mult *= 2.0;
     }
-    // v7.0 Fish Codex permanent collection bonus (+8% per unique species)
+    // v8.0 Balanced Fish Codex permanent collection bonus (+1.5% per unique species, max +24% across 16)
     const uniqueFish = this.getUniqueFishCount();
     if (uniqueFish > 0) {
-      mult *= 1 + uniqueFish * 0.08;
+      mult *= 1 + uniqueFish * 0.015;
     }
     // v7.0 Active Signature Special Brew fever buff
     if (this.state.specialBuffRemaining > 0 && this.state.specialBuffId) {
@@ -771,6 +772,34 @@ export class GameEngine {
     return { coins, hearts };
   }
 
+  public getFishPriceMultiplier(water: 'freshwater' | 'saltwater'): number {
+    let mult = 1;
+    if (this.hasUpgrade('angler_bamboo_rod')) mult *= 1.45;
+    if (water === 'saltwater' && this.hasUpgrade('angler_ocean_rod')) mult *= 1.6;
+    if (this.hasUpgrade('angler_fish_market')) mult *= 1.85;
+    if (this.hasUpgrade('angler_legend_lure')) mult *= 1.6;
+    return mult;
+  }
+
+  public getFishMarketStockPrice(): number {
+    const unit = this.hasUpgrade('angler_fish_market') ? 55 : 28;
+    const bonus = this.hasUpgrade('angler_legend_lure') ? 1.4 : 1;
+    return Math.round(unit * bonus);
+  }
+
+  public sellAllFishStock(): { sold: number; coins: number } {
+    if (this.state.fishStock <= 0) return { sold: 0, coins: 0 };
+    const sold = this.state.fishStock;
+    const coins = sold * this.getFishMarketStockPrice();
+    this.state.fishStock = 0;
+    this.addCoins(coins);
+    this.audio.playCoin();
+    this.pushToast('🐟', `渔市售出 ${sold} 尾鲜鱼！`, `获得 +${coins} 🪙，快去升级树点亮新装备吧！`);
+    this.saveNow();
+    this.notify();
+    return { sold, coins };
+  }
+
   public recordFishCatch(
     fishId: FishId,
     perfect: boolean,
@@ -783,24 +812,59 @@ export class GameEngine {
     this.state.fishStock += 1;
     this.state.totalFishCaught += 1;
 
-    const perfMult = perfect ? 1.35 : 1.0;
-    const coins = Math.round(def.coinReward * perfMult * Math.max(1, this.getGlobalMultiplier() * 0.45));
+    const perfMult = perfect ? 1.4 : 1.0;
+    const rodMult = this.getFishPriceMultiplier(def.water);
+    const coins = Math.round(def.coinReward * perfMult * rodMult);
     const hearts = Math.round(def.heartReward * (perfect ? 1.5 : 1));
     this.addCoins(coins);
     this.addHearts(hearts);
-    this.addCozyMeter(perfect ? 16 : 11);
+    this.addCozyMeter(perfect ? 14 : 9);
     this.audio.playSpecialGuest();
 
+    const waterTag = def.water === 'saltwater' ? '🌊 咸水' : '🏞️ 淡水';
     this.pushToast(
       def.icon,
-      isNew ? `🎣 新图鉴解锁：${def.name}！` : `🎣 钓到 ${def.name}${perfect ? '（完美收杆！）' : ''}`,
       isNew
-        ? `永久全店收益 +8%！+${coins} 🪙 · +${hearts} 💖`
-        : `鲜鱼库存 +1（可烹制猫猫盛宴）· +${coins} 🪙 · +${hearts} 💖`,
+        ? `🎣 新图鉴解锁：[${waterTag}] ${def.name}！`
+        : `🎣 [${waterTag}] 钓到 ${def.name}${perfect ? '（完美收杆！）' : ''}`,
+      isNew
+        ? `卖出 +${coins} 🪙 · +${hearts} 💖 · 永久营业 +1.5%`
+        : `卖出 +${coins} 🪙（可点亮升级树）· 鲜鱼库存 +1`,
     );
     this.saveNow();
     this.notify();
     return { coins, hearts, isNew };
+  }
+
+  public recordTargetHit(
+    bullseye: boolean,
+    distanceMeters: number,
+    targetLabel: string,
+    weaponKind: 'sniper' | 'rifle' | 'pistol',
+  ): { coins: number } {
+    this.audio.unlock();
+    this.state.totalTargetsHit += 1;
+    let base = bullseye ? 34 : 18;
+    if (weaponKind === 'sniper' && distanceMeters >= 24) {
+      base = Math.round(base * (1 + Math.min(0.85, (distanceMeters - 18) * 0.025)));
+    }
+    if (this.hasUpgrade('angler_sniper_scope')) base = Math.round(base * 1.8);
+    if (this.hasUpgrade('angler_legend_lure')) base = Math.round(base * 1.6);
+
+    const coins = Math.max(10, base);
+    this.addCoins(coins);
+    this.addCozyMeter(bullseye ? 8 : 4);
+    this.audio.playTargetHit(bullseye);
+
+    if (bullseye || distanceMeters >= 28) {
+      this.pushToast(
+        '🎯',
+        bullseye ? `正中红心！${targetLabel}` : `远距命中！${targetLabel}`,
+        `${distanceMeters.toFixed(0)}米 · 靶场赏金 +${coins} 🪙`,
+      );
+    }
+    this.notify();
+    return { coins };
   }
 
   public canCraftSpecial(id: SpecialBrewId): boolean {

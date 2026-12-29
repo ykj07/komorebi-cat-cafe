@@ -1154,13 +1154,13 @@ export function buildWorldExpansion(): WorldExpansionRig {
   const oakGreens = ['#5e9b59', '#73ae62', '#82ba6c'];
   const autumnGold = ['#d98b44', '#e5a84e', '#c86e42'];
 
-  // Outer lush perimeter woodland ring (r = 39.5..51.5) + framing trees around waterfall spring
+  // Outer lush perimeter woodland ring (r = 39.5..51.5) — open on southern ocean coastline!
   for (let i = 0; i < 68; i++) {
     const angle = (Math.PI * 2 * i) / 68;
     const radius = 39.6 + (i % 4) * 3.1;
     const tx = Math.cos(angle) * radius;
     const tz = Math.sin(angle) * radius;
-    if (tz > 34 && Math.abs(tx + 0.5) < 4.5) continue;
+    if (tz > 22.0) continue;
     if (tz > 18 && Math.abs(tx - 18.9) < 4.2) continue;
 
     let tree: THREE.Group;
@@ -1211,7 +1211,6 @@ export function buildWorldExpansion(): WorldExpansionRig {
     [10.5, -18.5, 'birch'],
     [29.0, -14.5, 'pine'],
     [29.5, 16.5, 'maple'],
-    [4.5, 25.0, 'oak'],
   ];
   innerTrees.forEach(([tx, tz, kind], idx) => {
     const t =
@@ -1228,19 +1227,19 @@ export function buildWorldExpansion(): WorldExpansionRig {
     group.add(t);
   });
 
-  // Distant Rolling Ghibli Emerald Hill Silhouettes strictly outside the radius-58 valley rim!
+  // Distant Rolling Ghibli Emerald Hill Silhouettes (kept north/east/west so southern ocean horizon stays wide open!)
   const hillColors = ['#77ab6a', '#6c9f69', '#82b372', '#649368'];
   for (let i = 0; i < 20; i++) {
     const ang = (Math.PI * 2 * i) / 20 + 0.12;
     const dist = 94 + (i % 3) * 12;
     const hx = Math.cos(ang) * dist;
     const hz = Math.sin(ang) * dist;
+    if (hz > 24) continue;
     const r = 24 + (i % 4) * 4;
     const hill = new THREE.Mesh(
       new THREE.SphereGeometry(r, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
       matte(hillColors[i % hillColors.length], 0.96),
     );
-    // Keep radial thickness compact (0.82) & tangent span broad (1.55) so inner skirt stays > 64 units out!
     hill.scale.set(0.82, 0.58 + (i % 3) * 0.14, 1.55);
     hill.position.set(hx, -2.8, hz);
     hill.rotation.y = -ang;
@@ -1254,11 +1253,12 @@ export function buildWorldExpansion(): WorldExpansionRig {
   // =========================================================================
   const isClearMeadow = (x: number, z: number): boolean => {
     if (Math.hypot(x, z) > 36.4) return false;
+    if (z > 23.4) return false;
     if (x > -5.5 && x < 10.2 && z > -10.2 && z < 6.0) return false;
     if (x > -17.0 && x < -4.5 && z > -6.5 && z < 5.5) return false;
     if (x > 14.2 && x < 23.6) return false;
     if (Math.hypot(x - 19.6, z - 6.4) < 5.9) return false;
-    if (Math.abs(x + 0.5) < 2.2 && z > 5.0 && z < 22.0) return false;
+    if (Math.abs(x + 0.5) < 2.2 && z > 5.0 && z < 23.6) return false;
     if (Math.hypot(x + 8.5, z + 17.5) < 4.5) return false;
     if (Math.hypot(x + 10.5, z - 15.2) < 3.6) return false;
     if (Math.hypot(x - 9.2, z - 15.5) < 2.6) return false;

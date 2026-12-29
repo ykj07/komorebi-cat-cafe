@@ -1,4 +1,7 @@
-import type { FishDef, FishId, ForageDef, ForageKind, SpecialBrewDef } from '../types.ts';
+import type { FishDef, FishId, ForageDef, ForageKind, SpecialBrewDef, WaterZone } from '../types.ts';
+
+/** Balanced permanent café income bonus per unique fish species discovered (+1.5% each, max +24% for all 16) */
+export const FISH_CODEX_BONUS_PER_SPECIES = 0.015;
 
 export const FORAGE_DEFS: Record<ForageKind, ForageDef> = {
   truffle: {
@@ -46,16 +49,24 @@ export const FORAGE_LIST: ForageDef[] = [
   FORAGE_DEFS.pinecone,
 ];
 
+/**
+ * 16 Collectible Fish Species split cleanly into:
+ * - 8 Freshwater (淡水鱼 — caught at the eastern Lotus Pond & Stream)
+ * - 8 Saltwater (咸水鱼 — caught at the southern Sunlit Beach & Ocean Pier)
+ * Fishing primarily earns generous Coins to fuel the Upgrade Tree!
+ */
 export const FISH_DEFS: FishDef[] = [
+  // ======================== 淡水鱼 (Freshwater · 8 种) ========================
   {
     id: 'koi_fry',
     name: '绯红小锦鲤',
     icon: '🐟',
+    water: 'freshwater',
     rarity: '普通',
     color: '#f06d38',
-    coinReward: 18,
-    heartReward: 2,
-    weight: 34,
+    coinReward: 26,
+    heartReward: 1,
+    weight: 30,
     sweetZoneWidth: 0.28,
     lore: '荷塘里最活泼的红白小锦鲤，常追着落在水面的花瓣转圈。',
   },
@@ -63,61 +74,198 @@ export const FISH_DEFS: FishDef[] = [
     id: 'amber_crucian',
     name: '琥珀金鲫',
     icon: '🐠',
+    water: 'freshwater',
     rarity: '普通',
     color: '#f2b642',
-    coinReward: 22,
-    heartReward: 2,
-    weight: 28,
-    sweetZoneWidth: 0.26,
-    lore: '鳞片在午后阳光下泛着蜂蜜般光泽的温顺小鱼。',
+    coinReward: 32,
+    heartReward: 1,
+    weight: 26,
+    sweetZoneWidth: 0.27,
+    lore: '鳞片在午后阳光下泛着蜂蜜般光泽的温顺溪流小鱼。',
   },
   {
     id: 'moss_crab',
     name: '青苔小河蟹',
     icon: '🦀',
+    water: 'freshwater',
     rarity: '普通',
     color: '#d9694c',
-    coinReward: 26,
-    heartReward: 3,
+    coinReward: 38,
+    heartReward: 1,
     weight: 18,
-    sweetZoneWidth: 0.24,
+    sweetZoneWidth: 0.25,
     lore: '躲在水车下方青苔石缝里的小横行客，钳子举得高高的。',
+  },
+  {
+    id: 'jade_perch',
+    name: '翠影溪鲈',
+    icon: '🐡',
+    water: 'freshwater',
+    rarity: '普通',
+    color: '#5fa876',
+    coinReward: 46,
+    heartReward: 2,
+    weight: 15,
+    sweetZoneWidth: 0.23,
+    lore: '爱在木桥阴影处伏击浮游昆虫的青绿色溪鲈，肉质格外鲜嫩。',
   },
   {
     id: 'sakura_trout',
     name: '樱花溪鳟',
     icon: '🌸',
+    water: 'freshwater',
     rarity: '稀有',
     color: '#f59eb8',
-    coinReward: 42,
-    heartReward: 4,
-    weight: 11,
+    coinReward: 78,
+    heartReward: 2,
+    weight: 10,
     sweetZoneWidth: 0.2,
     lore: '唯有清冽山泉上游才游出的粉鳞溪鳟，带着淡淡早樱香气。',
+  },
+  {
+    id: 'moon_eel',
+    name: '月影银鳗',
+    icon: '〰️',
+    water: 'freshwater',
+    rarity: '稀有',
+    color: '#8e9bd6',
+    coinReward: 95,
+    heartReward: 3,
+    weight: 7,
+    sweetZoneWidth: 0.18,
+    lore: '黄昏与星夜才悄然浮出溪底深潭的银色长鳗，极受集市食客追捧。',
   },
   {
     id: 'starlight_glass',
     name: '星光琉璃鱼',
     icon: '✨',
+    water: 'freshwater',
     rarity: '稀有',
     color: '#7ec8f2',
-    coinReward: 56,
-    heartReward: 5,
-    weight: 6,
-    sweetZoneWidth: 0.18,
+    coinReward: 115,
+    heartReward: 3,
+    weight: 5,
+    sweetZoneWidth: 0.17,
     lore: '通体半透明如月光琉璃，夜晚游过荷塘会拖出微光尾迹。',
   },
   {
     id: 'sunlight_dragon_koi',
     name: '传说·日光龙鲤',
     icon: '👑',
+    water: 'freshwater',
     rarity: '传说',
     color: '#ffd652',
-    coinReward: 120,
-    heartReward: 10,
-    weight: 3,
+    coinReward: 260,
+    heartReward: 6,
+    weight: 2.5,
+    sweetZoneWidth: 0.14,
+    lore: '日光小筑流传百年的淡水守护龙鲤，市集拍卖价堪称天价！',
+  },
+
+  // ======================== 咸水鱼 (Saltwater · 8 种) ========================
+  {
+    id: 'sea_sardine',
+    name: '碧海银沙丁',
+    icon: '🐟',
+    water: 'saltwater',
+    rarity: '普通',
+    color: '#6bb4e8',
+    coinReward: 38,
+    heartReward: 1,
+    weight: 29,
+    sweetZoneWidth: 0.27,
+    lore: '成群结队在浪花里闪烁银光的海岸小鱼，猫猫们闻到味就喵喵叫。',
+  },
+  {
+    id: 'coral_clownfish',
+    name: '珊瑚小丑鱼',
+    icon: '🐠',
+    water: 'saltwater',
+    rarity: '普通',
+    color: '#ff7b3b',
+    coinReward: 48,
+    heartReward: 2,
+    weight: 24,
+    sweetZoneWidth: 0.25,
+    lore: '橙白相间的热带浅海小可爱，常在海钓栈桥桩柱旁躲猫猫。',
+  },
+  {
+    id: 'silver_mackerel',
+    name: '海风青花鱼',
+    icon: '🐟',
+    water: 'saltwater',
+    rarity: '普通',
+    color: '#4c80b8',
+    coinReward: 60,
+    heartReward: 2,
+    weight: 19,
+    sweetZoneWidth: 0.23,
+    lore: '背披海浪蓝纹的健壮海鱼，炭烤后香气能飘过整座灯塔。',
+  },
+  {
+    id: 'golden_bream',
+    name: '日光真鲷',
+    icon: '🐡',
+    water: 'saltwater',
+    rarity: '普通',
+    color: '#f28b79',
+    coinReward: 74,
+    heartReward: 2,
+    weight: 15,
+    sweetZoneWidth: 0.21,
+    lore: '通体泛着樱红金霞的吉祥海鲷，是港湾鱼市最畅销的招牌货。',
+  },
+  {
+    id: 'reef_grouper',
+    name: '翡翠礁石斑',
+    icon: '🐋',
+    water: 'saltwater',
+    rarity: '稀有',
+    color: '#3f998c',
+    coinReward: 118,
+    heartReward: 3,
+    weight: 9,
+    sweetZoneWidth: 0.19,
+    lore: '栖息在南部海崖礁石下的沉稳大鱼，拉竿时手感十足。',
+  },
+  {
+    id: 'azure_flyingfish',
+    name: '琉璃海飞鱼',
+    icon: '🪽',
+    water: 'saltwater',
+    rarity: '稀有',
+    color: '#5ec9f2',
+    coinReward: 145,
+    heartReward: 3,
+    weight: 6.5,
+    sweetZoneWidth: 0.17,
+    lore: '展开透明蓝翅能滑翔数十米海面的梦幻鱼儿，上钩极其考验反应！',
+  },
+  {
+    id: 'bluefin_tuna',
+    name: '深海蓝鳍金枪鱼',
+    icon: '🦈',
+    water: 'saltwater',
+    rarity: '稀有',
+    color: '#2c5ba8',
+    coinReward: 210,
+    heartReward: 4,
+    weight: 4.5,
     sweetZoneWidth: 0.15,
-    lore: '日光小筑流传百年的守护锦鲤，跃出水面时仿佛洒满整片金霞！',
+    lore: '巡游外海的银蓝疾风巨物，钓上一尾就能直接换好几项猫咖升级！',
+  },
+  {
+    id: 'starlight_manta',
+    name: '传说·星穹月光鳐',
+    icon: '🌟',
+    water: 'saltwater',
+    rarity: '传说',
+    color: '#a389ff',
+    coinReward: 390,
+    heartReward: 8,
+    weight: 2.2,
+    sweetZoneWidth: 0.13,
+    lore: '只在海面风平浪静时现身的深海星光之灵，双翼如缀满银河碎钻！',
   },
 ];
 
@@ -125,18 +273,38 @@ export function getFishById(id: FishId): FishDef {
   return FISH_DEFS.find((f) => f.id === id) ?? FISH_DEFS[0];
 }
 
-export function rollRandomFish(isNight: boolean): FishDef {
-  const weighted = FISH_DEFS.map((f) => ({
-    fish: f,
-    w: isNight && f.id === 'starlight_glass' ? f.weight * 2.2 : f.weight,
-  }));
+export function getFishByWater(water: WaterZone): FishDef[] {
+  return FISH_DEFS.filter((f) => f.water === water);
+}
+
+export function rollRandomFish(
+  water: WaterZone,
+  isNight: boolean,
+  hasOceanRod = false,
+  hasLegendLure = false,
+): FishDef {
+  const pool = getFishByWater(water);
+  const weighted = pool.map((f) => {
+    let w = f.weight;
+    if (isNight && (f.id === 'starlight_glass' || f.id === 'moon_eel' || f.id === 'starlight_manta')) {
+      w *= 2.0;
+    }
+    if (hasOceanRod && f.rarity === '稀有') {
+      w *= water === 'saltwater' ? 1.85 : 1.35;
+    }
+    if (hasLegendLure) {
+      if (f.rarity === '传说') w *= 2.6;
+      else if (f.rarity === '稀有') w *= 1.45;
+    }
+    return { fish: f, w };
+  });
   const total = weighted.reduce((acc, x) => acc + x.w, 0);
   let r = Math.random() * total;
   for (const item of weighted) {
     r -= item.w;
     if (r <= 0) return item.fish;
   }
-  return FISH_DEFS[0];
+  return pool[0];
 }
 
 export const SPECIAL_BREWS: SpecialBrewDef[] = [
@@ -178,6 +346,6 @@ export const SPECIAL_BREWS: SpecialBrewDef[] = [
     fishCost: 2,
     durationSec: 42,
     buffLabel: '全体猫咪升经验 + 收益 ×2.4 (42秒)',
-    description: '用荷塘现钓鲜鱼烹制的猫咪奢华大餐，全店猫咪立刻获得大量羁绊经验并开启狂欢！',
+    description: '用溪海现钓鲜鱼烹制的猫咪奢华大餐，全店猫咪立刻获得大量羁绊经验并开启狂欢！',
   },
 ];

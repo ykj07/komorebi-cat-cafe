@@ -3,6 +3,7 @@ import { CanvasRenderer } from './canvas/renderer.ts';
 import { AudioEngine } from './engine/audio.ts';
 import { GameEngine } from './engine/game.ts';
 import { Scene3DRenderer, type NearbyPrompt } from './scene3d/renderer3d.ts';
+import type { HotbarItemId, WaterZone } from './types.ts';
 import { FishingController } from './ui/fishingGame.ts';
 import { VirtualJoystick } from './ui/joystick.ts';
 import { UIController } from './ui/ui.ts';
@@ -36,11 +37,20 @@ function bootstrap(): void {
   const hintBar = document.getElementById('stage-hint-bar');
   const joyBase = document.getElementById('virtual-joystick');
   const joyKnob = document.getElementById('joystick-knob');
+  const hotbarDock = document.getElementById('hotbar-dock');
+  const weaponActionRow = document.getElementById('weapon-action-row');
+  const scopeToggleBtn = document.getElementById('btn-scope-toggle') as HTMLButtonElement | null;
+  const fireWeaponBtn = document.getElementById('btn-fire-weapon') as HTMLButtonElement | null;
+  const scopeOverlay = document.getElementById('sniper-scope-overlay');
+  const scopeRangeLabel = document.getElementById('scope-range-label');
+  const hitmarkerFlash = document.getElementById('hitmarker-flash');
   const joystick = joyBase && joyKnob ? new VirtualJoystick(joyBase, joyKnob) : null;
 
-  const fishing = new FishingController(engine, () => {
-    scene3d?.spawnFishingSplash();
+  const fishing = new FishingController(engine, (zone: WaterZone) => {
+    scene3d?.spawnFishingSplash(zone);
   });
+
+  let hitmarkerTimer = 0;
 
   const handlePromptChange = (prompt: NearbyPrompt | null) => {
     if (!nearbyBtn || !nearbyLabel) return;
@@ -52,15 +62,51 @@ function bootstrap(): void {
     }
   };
 
+  const handleHotbarChange = (item: HotbarItemId) => {
+    if (hotbarDock) {
+      hotbarDock.querySelectorAll<HTMLButtonElement>('.hotbar-slot').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.slot === item);
+      });
+    }
+    const isGun = item === 'sniper' || item === 'rifle' || item === 'pistol';
+    if (weaponActionRow) {
+      weaponActionRow.hidden = !isGun;
+    }
+    if (scopeToggleBtn) {
+      scopeToggleBtn.hidden = item !== 'sniper';
+    }
+  };
+
+  const handleScopeChange = (scoped: boolean) => {
+    if (scopeOverlay) {
+      scopeOverlay.hidden = !scoped;
+    }
+    if (scopeToggleBtn) {
+      scopeToggleBtn.classList.toggle('is-active', scoped);
+      scopeToggleBtn.textContent = scoped ? '🔭 退出倍镜 (F)' : '🔭 开镜 (F)';
+    }
+  };
+
+  const handleHitMarker = (bullseye: boolean, coins: number, distMeters: number) => {
+    if (!hitmarkerFlash) return;
+    hitmarkerFlash.hidden = false;
+    hitmarkerFlash.classList.toggle('is-bullseye', bullseye);
+    hitmarkerFlash.textContent = bullseye ? `✕ 红心 +${coins}🪙` : `✕ +${coins}🪙 (${Math.round(distMeters)}m)`;
+    hitmarkerTimer = 0.65;
+  };
+
   const handleFpvChange = (isFpv: boolean) => {
     if (fpvBtn && fpvLabel) {
       fpvBtn.classList.toggle('is-fpv-active', isFpv);
       fpvLabel.textContent = isFpv ? '退出第一视角 (V)' : '第一视角 (V)';
     }
+    if (hotbarDock) {
+      hotbarDock.classList.toggle('is-fpv-focus', isFpv);
+    }
     if (hintBar) {
       hintBar.innerHTML = isFpv
-        ? '<span>👁️ 第一视角漫步</span><span>🕹️ 摇杆 / WASD + Shift 疾跑</span><span>🖱️ 拖拽环顾四周</span><span>⌨️ V / ESC 切回第三视角</span>'
-        : '<span>🕹️ 摇杆 / WASD 走位</span><span>⚡ Shift 疾跑</span><span>🎣 码头垂钓 · 🍄 采集特调</span><span>📖 右上角手账</span>';
+        ? '<span>👁️ 第一视角</span><span>🔢 1-5 切枪/钓竿</span><span>🖱️ 拖拽瞄准 · 左键开火 · 右键/F 狙击开镜</span><span>⌨️ V / ESC 退出</span>'
+        : '<span>🕹️ 摇杆 / WASD 走位</span><span>🔢 1-5 物品栏 · 🎯 狙击枪 F 开镜</span><span>🌊 荷塘淡水 / 海岸咸水双钓场</span><span>📖 右上角升级树</span>';
     }
   };
 
@@ -72,7 +118,10 @@ function bootstrap(): void {
       engine,
       handlePromptChange,
       handleFpvChange,
-      () => fishing.open(),
+      (zone: WaterZone) => fishing.open(zone),
+      handleHotbarChange,
+      handleScopeChange,
+      handleHitMarker,
     );
     renderer = r3d;
     scene3d = r3d;
@@ -109,6 +158,33 @@ function bootstrap(): void {
         r3d.triggerNearbyInteraction();
       });
     }
+    if (hotbarDock) {
+      hotbarDock.querySelectorAll<HTMLButtonElement>('.hotbar-slot').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          btn.blur();
+          audio.unlock();
+          const slot = btn.dataset.slot as HotbarItemId | undefined;
+          if (!slot) return;
+          r3d.setHotbarItem(slot);
+          // Selecting a firearm automatically invites the player into immersive First-Person View!
+          if ((slot === 'sniper' || slot === 'rifle' || slot === 'pistol') && !r3d.isInFirstPerson()) {
+            r3d.setFirstPerson(true);
+          }
+        });
+      });
+    }
+    if (scopeToggleBtn) {
+      scopeToggleBtn.addEventListener('click', () => {
+        scopeToggleBtn.blur();
+        r3d.toggleSniperScope();
+      });
+    }
+    if (fireWeaponBtn) {
+      fireWeaponBtn.addEventListener('click', () => {
+        fireWeaponBtn.blur();
+        r3d.fireActiveWeapon();
+      });
+    }
   } catch {
     renderer = new CanvasRenderer(canvas, engine);
     if (camBtn) camBtn.hidden = true;
@@ -116,6 +192,7 @@ function bootstrap(): void {
     if (sprintBtn) sprintBtn.hidden = true;
     if (nearbyBtn) nearbyBtn.hidden = true;
     if (joyBase) joyBase.hidden = true;
+    if (hotbarDock) hotbarDock.hidden = true;
     const mmWrap = document.getElementById('valley-minimap');
     if (mmWrap) mmWrap.hidden = true;
     if (overlay) overlay.hidden = true;
@@ -146,12 +223,23 @@ function bootstrap(): void {
 
     fishing.update(Math.min(dt, 0.1));
 
+    if (hitmarkerTimer > 0) {
+      hitmarkerTimer -= dt;
+      if (hitmarkerTimer <= 0 && hitmarkerFlash) {
+        hitmarkerFlash.hidden = true;
+      }
+    }
+
     if (scene3d) {
       if (joystick) {
         const v = joystick.getVector();
         scene3d.setJoystickInput(v.x, v.y);
       }
       scene3d.setFishingVisualState(fishing.getVisualState());
+      if (scopeRangeLabel && scene3d.isSniperScoped()) {
+        const m = scene3d.getAimRangeMeters();
+        scopeRangeLabel.textContent = m > 0 ? `🎯 锁定目标：${m} m` : '测距：自由瞄准中';
+      }
     }
 
     engine.update(dt);

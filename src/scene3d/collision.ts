@@ -68,6 +68,19 @@ export function getGroundHeight(x: number, z: number): number {
     return 0.22;
   }
 
+  // 5. Southern Ocean Fishing Pier walkway & T-head platform at x = -1.5, z ∈ [26.8, 44.8]
+  if (z >= 26.8 && z <= 44.9) {
+    const onWalkway = x >= -3.8 && x <= 0.8 && z <= 41.3;
+    const onHead = x >= -5.2 && x <= 2.2 && z > 41.1;
+    if (onWalkway || onHead) {
+      if (z < 29.1) {
+        const t = Math.max(0, Math.min(1, (z - 26.8) / 2.3));
+        return 0.03 + t * 0.51;
+      }
+      return 0.54;
+    }
+  }
+
   return 0.02;
 }
 
@@ -197,7 +210,7 @@ export function getWorldObstacles(): {
   circles.push({ x: 15.1, z: -14.2, r: 1.05 });
   circles.push({ x: 2.35, z: 7.45, r: 0.42 });
 
-  // 14. Accent landmark trees inside the valley
+  // 14. Accent landmark trees & Coastal Palms + Lighthouse cliff inside the valley
   const innerTreeTrunks: Array<[number, number, number]> = [
     [-25.5, -12.0, 0.85],
     [-26.5, 11.5, 0.85],
@@ -205,7 +218,12 @@ export function getWorldObstacles(): {
     [10.5, -18.5, 0.9],
     [29.0, -14.5, 0.9],
     [29.5, 16.5, 0.9],
-    [4.5, 25.0, 0.85],
+    // Coastal Lighthouse rock cliff & beach palm trunks
+    [-18.5, 31.8, 3.45],
+    [-11.5, 27.6, 0.5],
+    [7.8, 27.2, 0.5],
+    [13.4, 28.4, 0.5],
+    [-25.5, 28.2, 0.5],
   ];
   for (const [tx, tz, tr] of innerTreeTrunks) {
     circles.push({ x: tx, z: tz, r: tr });
@@ -218,7 +236,8 @@ const CACHED_OBSTACLES = getWorldObstacles();
 
 /**
  * Resolves circle-vs-AABB and circle-vs-circle collisions in 3D XZ plane,
- * keeping characters smoothly sliding along edges with zero clipping.
+ * keeping characters smoothly sliding along edges with zero clipping,
+ * while allowing seamless walking onto the Golden Beach and Southern Ocean Fishing Pier.
  */
 export function resolveWorldCollision(
   x: number,
@@ -274,12 +293,27 @@ export function resolveWorldCollision(
       }
     }
 
-    // Keep within expanded sunlit forest valley boundary
-    const radialDist = Math.hypot(rx, rz);
-    if (radialDist > MAX_ISLAND_RADIUS) {
-      const s = MAX_ISLAND_RADIUS / radialDist;
-      rx *= s;
-      rz *= s;
+    // Southern Ocean & Walkable Ocean Fishing Pier corridor (x = -1.5, z ∈ [28, 44.3])
+    const onOceanPierApproach = rx >= -3.65 && rx <= 0.65 && rz > 31.2;
+    const onOceanPierHead = rx >= -4.85 && rx <= 1.85 && rz >= 41.15;
+    if (onOceanPierHead) {
+      rx = Math.max(-4.75, Math.min(1.75, rx));
+      rz = Math.min(44.2, rz);
+    } else if (onOceanPierApproach) {
+      rx = Math.max(-3.35, Math.min(0.35, rx));
+      rz = Math.min(44.2, rz);
+    } else {
+      // Sandy shoreline water edge
+      if (rz > 31.9) {
+        rz = 31.9;
+      }
+      // Keep within expanded sunlit forest valley boundary on N/E/W
+      const radialDist = Math.hypot(rx, rz);
+      if (radialDist > MAX_ISLAND_RADIUS) {
+        const s = MAX_ISLAND_RADIUS / radialDist;
+        rx *= s;
+        rz *= s;
+      }
     }
   }
 

@@ -259,4 +259,92 @@ export class AudioEngine {
       this.bgmTimer = null;
     }
   }
+
+  public playSniperShot(): void {
+    if (!this.sfxEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const len = Math.floor(ctx.sampleRate * 0.24);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1450, now);
+    bp.frequency.exponentialRampToValueAtTime(280, now + 0.22);
+    bp.Q.value = 0.7;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.24, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(ctx.destination);
+    noise.start(now);
+
+    this.playTone(155, 0.22, 'sawtooth', 0.16, 0, 38);
+    this.playTone(980, 0.045, 'square', 0.032, 0.28, 620);
+    this.playTone(1240, 0.05, 'triangle', 0.035, 0.36, 780);
+  }
+
+  public playRifleShot(): void {
+    if (!this.sfxEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.13);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.8);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.18, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    noise.connect(ng);
+    ng.connect(ctx.destination);
+    noise.start(now);
+    this.playTone(210, 0.11, 'sawtooth', 0.12, 0, 58);
+  }
+
+  public playPistolShot(): void {
+    if (!this.sfxEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.09);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.14, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    noise.connect(ng);
+    ng.connect(ctx.destination);
+    noise.start(now);
+    this.playTone(340, 0.08, 'triangle', 0.1, 0, 95);
+  }
+
+  public playTargetHit(bullseye: boolean): void {
+    if (!this.sfxEnabled) return;
+    if (bullseye) {
+      this.playTone(1046.5, 0.11, 'triangle', 0.1, 0);
+      this.playTone(1318.5, 0.14, 'sine', 0.1, 0.055);
+      this.playTone(1567.98, 0.24, 'sine', 0.095, 0.11);
+    } else {
+      this.playTone(784, 0.12, 'triangle', 0.085, 0);
+      this.playTone(1046.5, 0.16, 'sine', 0.075, 0.05);
+    }
+  }
 }

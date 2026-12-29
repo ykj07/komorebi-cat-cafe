@@ -9,11 +9,12 @@ import {
   PLOT_POSITIONS,
   type ValleyLandmarkId,
 } from '../engine/game.ts';
-import type { TimePhase } from '../types.ts';
+import type { HotbarItemId, TimePhase, WaterZone } from '../types.ts';
 import type { FishingVisualState } from '../ui/fishingGame.ts';
 import { getGroundHeight, MAX_ISLAND_RADIUS, resolveWorldCollision } from './collision.ts';
 import { simTo3D, world3DToSim } from './coords.ts';
 import { ValleyForagingSystem } from './foragingSystem.ts';
+import { FpvViewmodelRig } from './fpvWeapons.ts';
 import {
   buildAccessoryMesh,
   buildCafeCabin,
@@ -32,14 +33,17 @@ import {
   type SpecialGuestMeshRig,
   type VisitorMeshRig,
 } from './models.ts';
+import { buildOceanCoast, type OceanCoastRig } from './oceanCoast.ts';
+import { ShootingRangeSystem } from './shootingRange.ts';
 import {
   buildValleyLivingProps,
   VALLEY_LANDMARKS,
   type ValleyLivingPropsRig,
 } from './valleyLivingProps.ts';
+import { ValleyWildlifeSystem } from './wildlifeSystem.ts';
 import { buildWorldExpansion, type WorldExpansionRig } from './worldExpansion.ts';
 
-export type CameraPreset = 'follow' | 'overview' | 'pond' | 'cafe' | 'garden';
+export type CameraPreset = 'follow' | 'overview' | 'ocean' | 'pond' | 'cafe' | 'garden';
 
 export interface NearbyPrompt {
   label: string;
@@ -126,6 +130,7 @@ const CAMERA_PRESETS: Record<
 > = {
   follow: { pos: [-1.2, 13.8, 19.6], target: [-0.6, 1.1, 0.4], label: '跟随小人' },
   overview: { pos: [-2.0, 29.0, 44.0], target: [1.5, 1.0, 1.0], label: '山谷全景' },
+  ocean: { pos: [14.5, 17.5, 66.5], target: [-4.5, 3.6, 35.5], label: '碧蓝海湾' },
   pond: { pos: [31.5, 11.2, 15.5], target: [18.5, 1.2, 1.0], label: '小桥荷塘' },
   cafe: { pos: [2.8, 7.6, 13.6], target: [2.0, 1.9, -2.6], label: '吧台近景' },
   garden: { pos: [-13.5, 11.5, 14.5], target: [-11.5, 1.0, -0.4], label: '花圃水井' },
@@ -158,7 +163,10 @@ export class Scene3DRenderer {
   private engine: GameEngine;
   private onPromptChange?: (prompt: NearbyPrompt | null) => void;
   private onFpvChange?: (isFpv: boolean) => void;
-  private onStartFishing?: () => void;
+  private onStartFishing?: (zone: WaterZone) => void;
+  private onHotbarChange?: (item: HotbarItemId) => void;
+  private onScopeChange?: (scoped: boolean) => void;
+  private onHitMarker?: (bullseye: boolean, coins: number, distMeters: number) => void;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -178,12 +186,22 @@ export class Scene3DRenderer {
   private gardenRig: GardenRig;
   private decorRig: CourtyardDecorRig;
   private worldExpansion: WorldExpansionRig;
+  private oceanCoast: OceanCoastRig;
   private livingProps: ValleyLivingPropsRig;
   private foraging: ValleyForagingSystem;
+  private wildlife: ValleyWildlifeSystem;
+  private shootingRange: ShootingRangeSystem;
+  private fpvWeapons: FpvViewmodelRig;
   private fishingBobber: THREE.Group;
-  private fishingVisual: FishingVisualState = { active: false, biting: false };
+  private fishingVisual: FishingVisualState = { active: false, biting: false, zone: 'freshwater' };
   private minimapCanvas: HTMLCanvasElement | null = null;
   private minimapCtx: CanvasRenderingContext2D | null = null;
+
+  // v8.0 Hotbar & First-Person Firearms State
+  private activeHotbarItem: HotbarItemId = 'hand';
+  private isScoped = false;
+  private fireCooldown = 0;
+  private currentAimRangeMeters = 0;
 
   // Playable 3D Barista Avatar
   private playerRig: PlayerAvatarRig;
@@ -246,7 +264,10 @@ export class Scene3DRenderer {
     engine: GameEngine,
     onPromptChange?: (prompt: NearbyPrompt | null) => void,
     onFpvChange?: (isFpv: boolean) => void,
-    onStartFishing?: () => void,
+    onStartFishing?: (zone: WaterZone) => void,
+    onHotbarChange?: (item: HotbarItemId) => void,
+    onScopeChange?: (scoped: boolean) => void,
+    onHitMarker?: (bullseye: boolean, coins: number, distMeters: number) => void,
   ) {
     this.webglCanvas = webglCanvas;
     this.overlayCanvas = overlayCanvas;
@@ -257,6 +278,9 @@ export class Scene3DRenderer {
     this.onPromptChange = onPromptChange;
     this.onFpvChange = onFpvChange;
     this.onStartFishing = onStartFishing;
+    this.onHotbarChange = onHotbarChange;
+    this.onScopeChange = onScopeChange;
+    this.onHitMarker = onHitMarker;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: webglCanvas,
@@ -273,11 +297,16 @@ export class Scene3DRenderer {
 
     this.scene = new THREE.Scene();
     this.scene.background = this.curBgColor.clone();
-    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0072);
+    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0058);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.15, 220);
+    this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.12, 260);
     const p = CAMERA_PRESETS.follow;
     this.camera.position.set(...p.pos);
+    // Attach camera to scene so First-Person 3D Weapons & Fishing Rod viewmodels render cleanly!
+    this.scene.add(this.camera);
+
+    this.fpvWeapons = new FpvViewmodelRig();
+    this.camera.add(this.fpvWeapons.root);
 
     this.controls = new OrbitControls(this.camera, webglCanvas);
     this.controls.target.set(this.playerPos.x, 1.1, this.playerPos.z);
@@ -285,7 +314,7 @@ export class Scene3DRenderer {
     this.controls.dampingFactor = 0.08;
     this.controls.enablePan = false;
     this.controls.minDistance = 8.0;
-    this.controls.maxDistance = 58;
+    this.controls.maxDistance = 64;
     this.controls.minPolarAngle = 0.26;
     this.controls.maxPolarAngle = Math.PI * 0.445;
     this.controls.addEventListener('start', () => {
@@ -363,6 +392,10 @@ export class Scene3DRenderer {
     this.worldExpansion = buildWorldExpansion();
     this.scene.add(this.worldExpansion.group);
 
+    // v8.0 Sunlit Southern Beach, Animated Ocean, Ocean Fishing Pier, Lighthouse & CC0 Sailboat!
+    this.oceanCoast = buildOceanCoast();
+    this.scene.add(this.oceanCoast.group);
+
     // v6.0 Living Valley Props: Waterwheel, Moored Rowboat, Signpost, Butterflies, Fireflies & Landmark Hitboxes!
     this.livingProps = buildValleyLivingProps();
     this.scene.add(this.livingProps.group);
@@ -371,7 +404,15 @@ export class Scene3DRenderer {
     this.foraging = new ValleyForagingSystem();
     this.scene.add(this.foraging.group);
 
-    // v7.0 3D Pond Fishing Red-White Bobber + Water Ripple Ring!
+    // v8.0 Animated CC0 GLB Valley Wildlife (Fox, Deer, Shiba Inu, Alpaca)!
+    this.wildlife = new ValleyWildlifeSystem();
+    this.scene.add(this.wildlife.group);
+
+    // v8.0 Valley & Ocean Shooting Range Targets (Boards, Buoys, Balloons)!
+    this.shootingRange = new ShootingRangeSystem();
+    this.scene.add(this.shootingRange.group);
+
+    // v7.0–v8.0 3D Pond & Ocean Fishing Red-White Bobber + Water Ripple Ring!
     this.fishingBobber = new THREE.Group();
     const bobTop = new THREE.Mesh(
       new THREE.SphereGeometry(0.2, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
@@ -396,7 +437,7 @@ export class Scene3DRenderer {
     this.fishingBobber.visible = false;
     this.scene.add(this.fishingBobber);
 
-    // Bind Cozy Valley Minimap canvas + click-to-walk navigation
+    // Bind Cozy Valley Minimap canvas + click-to-walk navigation (includes Ocean Pier!)
     const mm = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
     if (mm) {
       this.minimapCanvas = mm;
@@ -409,7 +450,7 @@ export class Scene3DRenderer {
         const rect = mm.getBoundingClientRect();
         const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
         const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-        const mapSpan = MAX_ISLAND_RADIUS + 3.5;
+        const mapSpan = MAX_ISLAND_RADIUS + 9.5;
         const wx = nx * mapSpan;
         const wz = ny * mapSpan;
         const safe = resolveWorldCollision(wx, wz, 0.58);
@@ -506,10 +547,121 @@ export class Scene3DRenderer {
   public setFishingVisualState(state: FishingVisualState): void {
     this.fishingVisual = state;
     this.fishingBobber.visible = state.active;
+    if (state.zone === 'saltwater') {
+      this.fishingBobber.position.x = -1.5;
+      this.fishingBobber.position.z = 46.8;
+    } else {
+      this.fishingBobber.position.x = 20.2;
+      this.fishingBobber.position.z = 6.2;
+    }
   }
 
-  public spawnFishingSplash(): void {
-    this.spawn3DBurst(new THREE.Vector3(20.2, 0.38, 6.2), 0xccf4ff, 12);
+  public spawnFishingSplash(zone: WaterZone = this.fishingVisual.zone): void {
+    const pos =
+      zone === 'saltwater' ? new THREE.Vector3(-1.5, 0.38, 46.8) : new THREE.Vector3(20.2, 0.38, 6.2);
+    this.spawn3DBurst(pos, 0xccf4ff, 12);
+  }
+
+  public getHotbarItem(): HotbarItemId {
+    return this.activeHotbarItem;
+  }
+
+  public setHotbarItem(item: HotbarItemId): void {
+    this.activeHotbarItem = item;
+    this.fpvWeapons.setItem(item);
+    if (item !== 'sniper' && this.isScoped) {
+      this.setSniperScope(false);
+    }
+    this.onHotbarChange?.(item);
+  }
+
+  public isWeaponEquipped(): boolean {
+    return (
+      this.activeHotbarItem === 'sniper' ||
+      this.activeHotbarItem === 'rifle' ||
+      this.activeHotbarItem === 'pistol'
+    );
+  }
+
+  public isSniperScoped(): boolean {
+    return this.isScoped;
+  }
+
+  public getAimRangeMeters(): number {
+    return this.currentAimRangeMeters;
+  }
+
+  public setSniperScope(scoped: boolean): void {
+    if (scoped) {
+      if (this.activeHotbarItem !== 'sniper') {
+        this.setHotbarItem('sniper');
+      }
+      if (!this.isFirstPerson) {
+        this.setFirstPerson(true);
+      }
+    }
+    if (this.isScoped === scoped) return;
+    this.isScoped = scoped;
+    this.onScopeChange?.(this.isScoped);
+  }
+
+  public toggleSniperScope(): boolean {
+    this.setSniperScope(!this.isScoped);
+    return this.isScoped;
+  }
+
+  /** Fires the currently equipped firearm (Sniper / Assault Rifle / Pistol) toward center reticle or clicked NDC */
+  public fireActiveWeapon(ndc?: THREE.Vector2): boolean {
+    if (!this.isWeaponEquipped() || this.fireCooldown > 0) return false;
+    const kind = this.activeHotbarItem as 'sniper' | 'rifle' | 'pistol';
+    this.engine.audio.unlock();
+    this.fireCooldown = kind === 'sniper' ? 0.68 : kind === 'rifle' ? 0.16 : 0.24;
+
+    if (kind === 'sniper') this.engine.audio.playSniperShot();
+    else if (kind === 'rifle') this.engine.audio.playRifleShot();
+    else this.engine.audio.playPistolShot();
+
+    this.fpvWeapons.triggerFire(kind);
+    if (this.isFirstPerson) {
+      this.fpvPitch = Math.min(0.68, this.fpvPitch + (kind === 'sniper' ? 0.032 : 0.012));
+    }
+
+    const aimNdc = ndc ?? new THREE.Vector2(0, 0);
+    this.raycaster.setFromCamera(aimNdc, this.camera);
+
+    const origin = this.isFirstPerson
+      ? this.fpvWeapons.getMuzzleWorldPosition(this.camera)
+      : new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.35, this.playerPos.z);
+
+    const targetHits = this.raycaster.intersectObjects(this.shootingRange.getShootableMeshes(), false);
+    if (targetHits.length > 0) {
+      const hit = targetHits[0];
+      const data = hit.object.userData as { targetId?: number; isBullseye?: boolean };
+      const distMeters = Math.max(1, hit.distance);
+      this.shootingRange.spawnTracer(origin, hit.point, data.isBullseye ? 0xffd24a : 0xfff3b0);
+      this.spawn3DBurst(hit.point, data.isBullseye ? 0xffd54a : 0xf06553, data.isBullseye ? 16 : 10);
+
+      if (data.targetId !== undefined) {
+        const entry = this.shootingRange.markTargetHit(data.targetId);
+        if (entry) {
+          const res = this.engine.recordTargetHit(
+            Boolean(data.isBullseye),
+            distMeters,
+            entry.label,
+            kind,
+          );
+          this.onHitMarker?.(Boolean(data.isBullseye), res.coins, distMeters);
+        }
+      }
+      return true;
+    }
+
+    // Missed range targets: draw crisp tracer beam out into the valley/sky
+    const endPoint = this.raycaster.ray.origin
+      .clone()
+      .add(this.raycaster.ray.direction.clone().multiplyScalar(85));
+    this.shootingRange.spawnTracer(origin, endPoint, 0xffeaa0);
+    return true;
   }
 
   public getCameraPresetLabel(): string {
@@ -533,6 +685,7 @@ export class Scene3DRenderer {
       this.fpvYaw = this.hasPlayerMoved ? this.playerYaw : Math.PI - 0.14;
       this.fpvPitch = -0.05;
     } else {
+      if (this.isScoped) this.setSniperScope(false);
       this.isDraggingFpv = false;
       this.playerRig.group.visible = true;
       this.controls.enabled = true;
@@ -559,7 +712,7 @@ export class Scene3DRenderer {
     if (this.isFirstPerson) {
       this.setFirstPerson(false);
     }
-    const order: CameraPreset[] = ['follow', 'overview', 'pond', 'cafe', 'garden'];
+    const order: CameraPreset[] = ['follow', 'overview', 'ocean', 'pond', 'cafe', 'garden'];
     const idx = order.indexOf(this.currentPreset);
     this.currentPreset = order[(idx + 1) % order.length];
     const preset = CAMERA_PRESETS[this.currentPreset];
@@ -605,6 +758,7 @@ export class Scene3DRenderer {
     const list: THREE.Object3D[] = [
       this.cafeRig.hitBox,
       ...this.livingProps.hitBoxes,
+      ...this.oceanCoast.hitBoxes,
       ...this.foraging.getActiveHitBoxes(),
     ];
     if (this.specialGuestRig) list.push(this.specialGuestRig.hitBox);
@@ -624,12 +778,35 @@ export class Scene3DRenderer {
   }
 
   private bindInputEvents(): void {
-    // Keyboard movement (WASD / Arrow keys) + Shift sprint + E/Space interaction + V/Escape FPV toggle
+    // Keyboard movement + Shift sprint + 1-5 hotbar + F sniper scope + E/Space interaction + V/Escape FPV toggle
     window.addEventListener('keydown', (e) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
       const lowerKey = (e.key || '').toLowerCase();
+      if (e.key === '1') {
+        this.setHotbarItem('hand');
+        return;
+      } else if (e.key === '2') {
+        this.setHotbarItem('rod');
+        return;
+      } else if (e.key === '3') {
+        this.setHotbarItem('sniper');
+        return;
+      } else if (e.key === '4') {
+        this.setHotbarItem('rifle');
+        return;
+      } else if (e.key === '5') {
+        this.setHotbarItem('pistol');
+        return;
+      } else if (e.code === 'KeyF' || lowerKey === 'f') {
+        if (this.activeHotbarItem === 'sniper' || this.isScoped) {
+          e.preventDefault();
+          this.toggleSniperScope();
+        }
+        return;
+      }
+
       if (
         [
           'KeyW',
@@ -656,14 +833,22 @@ export class Scene3DRenderer {
         if (this.currentNearbyPrompt) {
           e.preventDefault();
           this.triggerNearbyInteraction();
+        } else if (this.activeHotbarItem === 'rod') {
+          const nearOcean = this.playerPos.z > 25.5;
+          const nearPond = Math.hypot(this.playerPos.x - 19.6, this.playerPos.z - 6.4) < 11.5;
+          if (nearOcean || nearPond) {
+            e.preventDefault();
+            this.onStartFishing?.(nearOcean ? 'saltwater' : 'freshwater');
+          }
         }
       } else if (e.code === 'KeyV' || lowerKey === 'v') {
         e.preventDefault();
         this.engine.audio.unlock();
         this.engine.audio.playSparkle();
         this.toggleFirstPerson();
-      } else if ((e.code === 'Escape' || e.key === 'Escape') && this.isFirstPerson) {
-        this.setFirstPerson(false);
+      } else if ((e.code === 'Escape' || e.key === 'Escape') && (this.isScoped || this.isFirstPerson)) {
+        if (this.isScoped) this.setSniperScope(false);
+        else this.setFirstPerson(false);
       }
     });
 
@@ -676,7 +861,16 @@ export class Scene3DRenderer {
       this.isDraggingFpv = false;
     });
 
+    // Right-click on canvas toggles 4× Sniper Scope when holding Sniper Rifle in FPV!
+    this.webglCanvas.addEventListener('contextmenu', (e) => {
+      if (this.activeHotbarItem === 'sniper' || this.isScoped) {
+        e.preventDefault();
+        this.toggleSniperScope();
+      }
+    });
+
     this.webglCanvas.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       if (this.isFirstPerson) {
         this.isDraggingFpv = true;
@@ -686,6 +880,7 @@ export class Scene3DRenderer {
     });
 
     window.addEventListener('pointerup', (e) => {
+      if (e.button === 2) return;
       if (this.isDraggingFpv) {
         this.isDraggingFpv = false;
         this.webglCanvas.style.cursor = 'grab';
@@ -704,8 +899,9 @@ export class Scene3DRenderer {
         const dx = e.clientX - this.lastDragPos.x;
         const dy = e.clientY - this.lastDragPos.y;
         this.lastDragPos = { x: e.clientX, y: e.clientY };
-        this.fpvYaw -= dx * 0.0052;
-        this.fpvPitch = Math.max(-0.72, Math.min(0.62, this.fpvPitch - dy * 0.0044));
+        const sens = this.isScoped ? 0.0017 : 0.0052;
+        this.fpvYaw -= dx * sens;
+        this.fpvPitch = Math.max(-0.72, Math.min(0.62, this.fpvPitch - dy * (sens * 0.85)));
         this.playerYaw = this.fpvYaw;
         return;
       }
@@ -753,7 +949,24 @@ export class Scene3DRenderer {
 
   private handleCanvasTap(clientX: number, clientY: number): void {
     const ndc = this.getNDC(clientX, clientY);
+
+    // If holding a firearm in First-Person View, left-click fires straight down the crosshair!
+    if (this.isWeaponEquipped() && this.isFirstPerson) {
+      this.fireActiveWeapon(new THREE.Vector2(0, 0));
+      return;
+    }
+
     this.raycaster.setFromCamera(ndc, this.camera);
+
+    // If holding a firearm in 3rd-person and clicking a shooting target, fire straight at it!
+    if (this.isWeaponEquipped()) {
+      const targetHits = this.raycaster.intersectObjects(this.shootingRange.getShootableMeshes(), false);
+      if (targetHits.length > 0) {
+        this.facePlayerToward(targetHits[0].point.x, targetHits[0].point.z);
+        this.fireActiveWeapon(ndc);
+        return;
+      }
+    }
 
     const hits = this.raycaster.intersectObjects(this.getInteractiveTargets(), false);
     if (hits.length > 0) {
@@ -782,7 +995,11 @@ export class Scene3DRenderer {
 
       if (data.kind === 'landmark' && data.landmarkId) {
         if (data.landmarkId === 'koi') {
-          this.onStartFishing?.();
+          this.onStartFishing?.('freshwater');
+          return;
+        }
+        if (data.landmarkId === 'ocean_pier') {
+          this.onStartFishing?.('saltwater');
           return;
         }
         const def = VALLEY_LANDMARKS.find((l) => l.id === data.landmarkId);
@@ -922,11 +1139,14 @@ export class Scene3DRenderer {
     // Update playable barista character movement & collision first!
     this.updatePlayer(safeDt);
 
-    // Smooth FOV transition (58° immersive eye-level in FPV vs 42° scenic valley in 3rd-person)
-    const targetFov = this.isFirstPerson ? 58 : 42;
+    // Smooth FOV transition (18° 4× Sniper Scope vs 58° immersive FPV vs 42° scenic 3rd-person)
+    const targetFov = this.isFirstPerson ? (this.isScoped ? 18 : 58) : 42;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, safeDt * 7.5);
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, safeDt * 10.5);
       this.camera.updateProjectionMatrix();
+    }
+    if (this.fireCooldown > 0) {
+      this.fireCooldown = Math.max(0, this.fireCooldown - safeDt);
     }
 
     const playerGroundY = getGroundHeight(this.playerPos.x, this.playerPos.z);
@@ -937,25 +1157,36 @@ export class Scene3DRenderer {
         this.playerWalkPhase > 0
           ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.07
           : Math.sin(this.elapsed * 2) * 0.012;
-      const eyeY = playerGroundY + 1.62 + hopY + headBob;
+      const eyeY = playerGroundY + 1.62 + hopY + (this.isScoped ? 0 : headBob);
 
       this.camera.position.lerp(
         new THREE.Vector3(this.playerPos.x, eyeY, this.playerPos.z),
         Math.min(1, safeDt * 18),
       );
+      const swayYaw = this.isScoped ? Math.sin(this.elapsed * 1.35) * 0.0022 : 0;
+      const swayPitch = this.isScoped ? Math.cos(this.elapsed * 0.95) * 0.0018 : 0;
       const lookDir = new THREE.Vector3(
-        Math.sin(this.fpvYaw) * Math.cos(this.fpvPitch),
-        Math.sin(this.fpvPitch),
-        Math.cos(this.fpvYaw) * Math.cos(this.fpvPitch),
+        Math.sin(this.fpvYaw + swayYaw) * Math.cos(this.fpvPitch + swayPitch),
+        Math.sin(this.fpvPitch + swayPitch),
+        Math.cos(this.fpvYaw + swayYaw) * Math.cos(this.fpvPitch + swayPitch),
       );
       this.camera.lookAt(this.camera.position.clone().add(lookDir));
 
-      // Check if center gaze crosshair is aimed at an interactive 3D target
+      // Check center gaze for range targets OR interactive cozy props
       this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
-      const gazeHits = this.raycaster.intersectObjects(this.getInteractiveTargets(), false);
-      this.isGazingInteractive = gazeHits.length > 0 && gazeHits[0].distance < 10;
+      if (this.isWeaponEquipped()) {
+        const rangeHits = this.raycaster.intersectObjects(this.shootingRange.getShootableMeshes(), false);
+        this.isGazingInteractive = rangeHits.length > 0;
+        this.currentAimRangeMeters =
+          rangeHits.length > 0 ? Math.round(rangeHits[0].distance) : 0;
+      } else {
+        const gazeHits = this.raycaster.intersectObjects(this.getInteractiveTargets(), false);
+        this.isGazingInteractive = gazeHits.length > 0 && gazeHits[0].distance < 10;
+        this.currentAimRangeMeters = 0;
+      }
     } else {
       this.isGazingInteractive = false;
+      this.currentAimRangeMeters = 0;
       if (this.isLerpingCamera) {
         this.camera.position.lerp(this.lerpTargetPos, Math.min(1, safeDt * 5.2));
         this.controls.target.lerp(this.lerpTargetLook, Math.min(1, safeDt * 5.2));
@@ -973,8 +1204,12 @@ export class Scene3DRenderer {
     }
 
     this.syncAtmosphere(safeDt);
+    this.oceanCoast.update(this.elapsed, safeDt, PHASE_LIGHTING[this.engine.getTimePhase()].warmLights);
     this.livingProps.update(this.elapsed, safeDt, this.engine.getTimePhase());
     this.foraging.update(this.elapsed, safeDt);
+    this.wildlife.update(safeDt);
+    this.shootingRange.update(this.elapsed, safeDt);
+    this.fpvWeapons.update(safeDt, this.isFirstPerson, this.isScoped, this.playerWalkPhase > 0);
     if (this.fishingVisual.active) {
       const dip = this.fishingVisual.biting
         ? -0.09 + Math.sin(this.elapsed * 26) * 0.045
@@ -1201,14 +1436,15 @@ export class Scene3DRenderer {
       this.engine.handleWorldClick(COUNTER_ZONE.x + COUNTER_ZONE.w * 0.5, COUNTER_ZONE.y + 50);
     });
 
-    // 6. Interactive Valley Landmarks (Well, Pond Fishing Pier, Campfire, Telescope Gazebo, Picnic)
+    // 6. Interactive Valley Landmarks (Well, Pond Freshwater Pier, Ocean Saltwater Pier, Campfire, Telescope, Picnic)
     for (const lm of VALLEY_LANDMARKS) {
       const d = Math.hypot(this.playerPos.x - lm.interactX, this.playerPos.z - lm.interactZ);
       if (d <= lm.interactRadius) {
-        if (lm.id === 'koi') {
+        if (lm.id === 'koi' || lm.id === 'ocean_pier') {
+          const waterZone: WaterZone = lm.id === 'ocean_pier' ? 'saltwater' : 'freshwater';
           consider(Math.min(3.3, d * 0.72), lm.promptLabel, () => {
             this.facePlayerToward(lm.x, lm.z);
-            this.onStartFishing?.();
+            this.onStartFishing?.(waterZone);
           });
           continue;
         }
@@ -1833,29 +2069,49 @@ export class Scene3DRenderer {
     const H = canvas.height;
     const cx = W * 0.5;
     const cy = H * 0.5;
-    const mapSpan = MAX_ISLAND_RADIUS + 3.5;
+    const mapSpan = MAX_ISLAND_RADIUS + 9.5;
     const toX = (wx: number) => cx + (wx / mapSpan) * (W * 0.47);
     const toY = (wz: number) => cy + (wz / mapSpan) * (H * 0.47);
     const scaleR = (wr: number) => (wr / mapSpan) * (W * 0.47);
 
     ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, W * 0.485, 0, Math.PI * 2);
+    ctx.clip();
 
     // 1. Sunlit meadow base disc
     ctx.fillStyle = '#97c27c';
-    ctx.beginPath();
-    ctx.arc(cx, cy, W * 0.49, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(0, 0, W, H);
 
-    // Soft forest border ring
-    ctx.strokeStyle = '#5e8f58';
-    ctx.lineWidth = 12;
+    // 1b. Southern Golden Beach & Sparkling Ocean!
+    ctx.fillStyle = '#ecd7a4';
+    ctx.fillRect(0, toY(24.5), W, scaleR(10.0));
+    ctx.fillStyle = '#3daed0';
+    ctx.fillRect(0, toY(32.5), W, H);
+
+    // 1c. Ocean Fishing Pier & Red Coastal Lighthouse
+    ctx.fillStyle = '#a57146';
+    ctx.fillRect(toX(-3.7), toY(28.5), scaleR(4.4), scaleR(16.0));
+    ctx.fillRect(toX(-5.0), toY(41.2), scaleR(7.0), scaleR(3.6));
+    ctx.fillStyle = '#d44438';
     ctx.beginPath();
-    ctx.arc(cx, cy, W * 0.47, 0, Math.PI * 2);
+    ctx.arc(toX(-18.5), toY(31.8), 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fff9ec';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Soft forest border ring on northern/side perimeter
+    ctx.strokeStyle = '#5e8f58';
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.arc(cx, cy, W * 0.47, Math.PI * 0.88, Math.PI * 2.12);
     ctx.stroke();
 
     // 2. Eastern stream & lotus pond
     ctx.fillStyle = '#6ec2d8';
-    ctx.fillRect(toX(16.4), toY(-26), scaleR(5.0), scaleR(66));
+    ctx.fillRect(toX(16.4), toY(-26), scaleR(5.0), scaleR(62));
     ctx.beginPath();
     ctx.arc(toX(19.6), toY(6.4), scaleR(4.9), 0, Math.PI * 2);
     ctx.fill();
@@ -1888,7 +2144,16 @@ export class Scene3DRenderer {
       if (!spot.available) continue;
       ctx.fillStyle = spot.kind === 'pinecone' ? '#ffe078' : '#7ff0a8';
       ctx.beginPath();
-      ctx.arc(toX(spot.x), toY(spot.z), 3.3, 0, Math.PI * 2);
+      ctx.arc(toX(spot.x), toY(spot.z), 3.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3c. Active Shooting Range targets (crisp red bullseye dots)
+    for (const tgt of this.shootingRange.targets) {
+      if (!tgt.alive) continue;
+      ctx.fillStyle = '#eb4b42';
+      ctx.beginPath();
+      ctx.arc(toX(tgt.group.position.x), toY(tgt.group.position.z), 3.1, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -1952,6 +2217,7 @@ export class Scene3DRenderer {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
     ctx.restore();
   }
 

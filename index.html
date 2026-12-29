@@ -183,11 +183,62 @@
           <button id="btn-fishing-action" type="button" class="primary-btn full-width">抛竿</button>
         </div>
 
+        <div id="sniper-scope-overlay" class="sniper-scope-overlay" hidden aria-hidden="true">
+          <div class="scope-lens">
+            <div class="scope-hline"></div>
+            <div class="scope-vline"></div>
+            <div class="scope-ring"></div>
+            <div class="scope-center-dot"></div>
+            <div class="scope-hud-top">4× 光学狙击镜 · 左键开火 · 右键 / F / ESC 退镜</div>
+            <div id="scope-range-label" class="scope-hud-bottom">测距：-- m</div>
+          </div>
+        </div>
+
+        <div id="hitmarker-flash" class="hitmarker-flash" hidden aria-hidden="true">✕</div>
+
+        <div id="hotbar-dock" class="hotbar-dock" aria-label="随身物品栏">
+          <div id="weapon-action-row" class="weapon-action-row" hidden>
+            <button id="btn-scope-toggle" type="button" class="weapon-pill" hidden title="切换 4× 光学狙击镜（右键或 F 键）">
+              🔭 开镜 (F)
+            </button>
+            <button id="btn-fire-weapon" type="button" class="weapon-pill is-fire" title="开火射击靶场与海面浮标（第一视角左键）">
+              💥 开火射击
+            </button>
+          </div>
+          <div class="hotbar-slots" role="toolbar" aria-label="快捷物品槽">
+            <button type="button" class="hotbar-slot is-active" data-slot="hand" title="手冲咖啡 / 互动 (按键 1)">
+              <span class="slot-key">1</span>
+              <span class="slot-icon">☕</span>
+              <span class="slot-name">手冲</span>
+            </button>
+            <button type="button" class="hotbar-slot" data-slot="rod" title="溪海双用钓竿 (按键 2)">
+              <span class="slot-key">2</span>
+              <span class="slot-icon">🎣</span>
+              <span class="slot-name">钓竿</span>
+            </button>
+            <button type="button" class="hotbar-slot" data-slot="sniper" title="栓动狙击步枪 · 支持 4× 开镜 (按键 3)">
+              <span class="slot-key">3</span>
+              <span class="slot-icon">🎯</span>
+              <span class="slot-name">狙击枪</span>
+            </button>
+            <button type="button" class="hotbar-slot" data-slot="rifle" title="精准突击步枪 (按键 4)">
+              <span class="slot-key">4</span>
+              <span class="slot-icon">🔫</span>
+              <span class="slot-name">步枪</span>
+            </button>
+            <button type="button" class="hotbar-slot" data-slot="pistol" title="轻便战术手枪 (按键 5)">
+              <span class="slot-key">5</span>
+              <span class="slot-icon">🔫</span>
+              <span class="slot-name">手枪</span>
+            </button>
+          </div>
+        </div>
+
         <footer class="stage-hint-bar" id="stage-hint-bar">
           <span>🕹️ 摇杆 / WASD 走位</span>
-          <span>⚡ Shift 疾跑</span>
-          <span>🎣 码头垂钓 · 🍄 采集特调</span>
-          <span>📖 右上角手账</span>
+          <span>🔢 1-5 物品栏 · 🎯 狙击枪 F 开镜</span>
+          <span>🌊 荷塘淡水 / 海岸咸水双钓场</span>
+          <span>📖 右上角升级树</span>
         </footer>
       </main>
 
