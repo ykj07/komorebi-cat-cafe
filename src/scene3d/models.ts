@@ -6,6 +6,7 @@ import { simTo3D } from './coords.ts';
 import { findClip, swapWithHighPolyGLB } from './glbLoader.ts';
 import {
   createChalkboardTexture,
+  createGrassBumpTexture,
   createGrassTexture,
   createPatioBumpTexture,
   createPatioTexture,
@@ -278,22 +279,22 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
     },
   };
 
-  // v9.1 Swap procedural avatar with MIT skeletal-animated 3D character (Idle / Walk / Run)!
+  // v10.0 Swap procedural avatar with CC0 skeletal-animated anime protagonist (idle-a / walk / jog)!
   swapWithHighPolyGLB(
     bodyPivot,
     [...bodyPivot.children],
     'player_rigged.glb',
     {
-      targetHeight: 1.92,
+      targetHeight: 1.88,
       groundAtZero: true,
       centerXZ: true,
     },
     (inst) => {
       if (inst.mixer) {
         mixer = inst.mixer;
-        const idleClip = findClip(inst.clips, 'Idle');
-        const walkClip = findClip(inst.clips, 'Walk');
-        const runClip = findClip(inst.clips, 'Run');
+        const idleClip = findClip(inst.clips, 'idle');
+        const walkClip = findClip(inst.clips, 'walk');
+        const runClip = findClip(inst.clips, 'jog') ?? findClip(inst.clips, 'run');
         if (idleClip) idleAction = inst.mixer.clipAction(idleClip);
         if (walkClip) walkAction = inst.mixer.clipAction(walkClip);
         if (runClip) runAction = inst.mixer.clipAction(runClip);
@@ -713,6 +714,11 @@ export function buildCafeCabin(): CafeCabinRig {
   kettleLid.scale.y = 0.5;
   kettleLid.position.y = 0.64;
   pourOverGroup.add(kettleLid);
+  swapWithHighPolyGLB(pourOverGroup, [kettleBody, kettleLid], 'coffee_maker_hd.glb', {
+    targetHeight: 0.92,
+    groundAtZero: true,
+    centerXZ: true,
+  });
   counterGroup.add(pourOverGroup);
 
   const espressoGroup = new THREE.Group();
@@ -1426,7 +1432,14 @@ export function buildEnvironmentAndPatio(): {
 
   // Expanded Painterly Dappled Meadow Valley Floor (Radius 58 — 4.5x walkable area!)
   const grassTex = createGrassTexture();
-  const groundMat = new THREE.MeshStandardMaterial({ map: grassTex, color: 0xffffff, roughness: 0.95 });
+  const grassBump = createGrassBumpTexture();
+  const groundMat = new THREE.MeshStandardMaterial({
+    map: grassTex,
+    bumpMap: grassBump,
+    bumpScale: 0.045,
+    color: 0xffffff,
+    roughness: 0.94,
+  });
   const ground = new THREE.Mesh(new THREE.CylinderGeometry(58, 60, 1.8, 64), groundMat);
   ground.position.set(0, -0.9, 0);
   ground.receiveShadow = true;
@@ -1514,6 +1527,13 @@ export function buildEnvironmentAndPatio(): {
     top.position.y = 0.82;
     tableSub.add(top);
 
+    // v10.0 Upgrade wooden bistro table body to high-poly PBR bistro_table_hd.glb
+    swapWithHighPolyGLB(tableSub, [baseFoot, leg, top], 'bistro_table_hd.glb', {
+      targetHeight: 0.88,
+      groundAtZero: true,
+      centerXZ: true,
+    });
+
     // Cream woven doily / linen centerpiece mat
     const doily = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.02, 16), clothMat);
     doily.position.y = 0.89;
@@ -1562,17 +1582,28 @@ export function buildEnvironmentAndPatio(): {
     const box = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.42, 0.58), planterWoodMat);
     box.position.y = 0.21;
     pb.add(box);
+    const shrubFallback: THREE.Object3D[] = [];
     for (let k = -1; k <= 1; k++) {
       const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), matte('#569454', 0.86));
       bush.position.set(k * 0.42, 0.52, 0);
       pb.add(bush);
+      shrubFallback.push(bush);
       const fl = new THREE.Mesh(
         new THREE.SphereGeometry(0.1, 7, 7),
         matte(k === 0 ? '#d8b4f8' : '#f7a4be', 0.78),
       );
       fl.position.set(k * 0.42, 0.72, 0.08);
       pb.add(fl);
+      shrubFallback.push(fl);
     }
+    const shrubSlot = new THREE.Group();
+    shrubSlot.position.set(0, 0.36, 0);
+    pb.add(shrubSlot);
+    swapWithHighPolyGLB(shrubSlot, shrubFallback, 'hydrangea_hd.glb', {
+      targetMaxDim: 1.45,
+      groundAtZero: true,
+      centerXZ: true,
+    });
     enableShadows(pb, true, true);
     group.add(pb);
   }

@@ -176,6 +176,8 @@ export class Scene3DRenderer {
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
   private sunOrb: THREE.Mesh;
+  private skyDomeMat: THREE.ShaderMaterial;
+  private ambientMotes: THREE.Points;
   private starField: THREE.Points;
   private starMat: THREE.PointsMaterial;
 
@@ -300,14 +302,14 @@ export class Scene3DRenderer {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
     this.scene.background = this.curBgColor.clone();
-    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0058);
+    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0052);
 
     this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.12, 260);
     const p = CAMERA_PRESETS.follow;
@@ -336,34 +338,94 @@ export class Scene3DRenderer {
       this.isLerpingCamera = false;
     });
 
-    // Lights & Sky Dome Elements
-    this.hemiLight = new THREE.HemisphereLight(0xd4ecff, 0x84a866, 0.92);
+    // Lights & Atmospheric Gradient Sky Dome
+    this.hemiLight = new THREE.HemisphereLight(0xd8f0ff, 0x7fa462, 0.96);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff6dc, 1.85);
+    this.sunLight = new THREE.DirectionalLight(0xfff6dc, 1.95);
     this.sunLight.position.set(-12, 30, 20);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 110;
-    const d = 40;
+    this.sunLight.shadow.camera.far = 115;
+    const d = 42;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0003;
+    this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
 
     // Soft cool-sky fill light opposite sun so shadowed architectural faces look sculpted & luminous
-    const fillLight = new THREE.DirectionalLight(0xcbe0ff, 0.38);
+    const fillLight = new THREE.DirectionalLight(0xcbe0ff, 0.44);
     fillLight.position.set(22, 16, -24);
     this.scene.add(fillLight);
 
+    // Painterly atmospheric sky dome with zenith gradient & warm sun halo
+    this.skyDomeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTopColor: { value: new THREE.Color(0x6fb7eb) },
+        uHorizonColor: { value: new THREE.Color(0xf7ead2) },
+        uSunColor: { value: new THREE.Color(0xfff2c6) },
+        uSunDir: { value: new THREE.Vector3(-0.3, 0.75, 0.55).normalize() },
+      },
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTopColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunColor;
+        uniform vec3 uSunDir;
+        varying vec3 vWorldDir;
+        void main() {
+          vec3 dir = normalize(vWorldDir);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.58));
+          float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+          col += uSunColor * (pow(sunDot, 10.0) * 0.28 + pow(sunDot, 120.0) * 0.55);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(185, 32, 20), this.skyDomeMat);
+    skyDome.renderOrder = -10;
+    this.scene.add(skyDome);
+
     this.sunOrb = new THREE.Mesh(
-      new THREE.SphereGeometry(2.5, 18, 14),
+      new THREE.SphereGeometry(2.6, 18, 14),
       new THREE.MeshBasicMaterial({ color: 0xfff5cc }),
     );
     this.scene.add(this.sunOrb);
+
+    // Floating sunlit golden pollen / blossom motes across the café valley
+    const moteCount = 90;
+    const motePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePos[i * 3] = (Math.random() - 0.5) * 44;
+      motePos[i * 3 + 1] = 0.8 + Math.random() * 6.5;
+      motePos[i * 3 + 2] = (Math.random() - 0.5) * 38;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xfff6d4,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    this.ambientMotes = new THREE.Points(moteGeo, moteMat);
+    this.scene.add(this.ambientMotes);
 
     const starGeo = new THREE.BufferGeometry();
     const starCount = 220;
@@ -1600,6 +1662,31 @@ export class Scene3DRenderer {
     (this.sunOrb.material as THREE.MeshBasicMaterial).color.setHex(
       phase === 'night' ? 0xfff3c4 : phase === 'sunset' ? 0xffb86b : 0xfff8d6,
     );
+
+    // Sync atmospheric sky dome gradient & sun halo
+    const skyU = this.skyDomeMat.uniforms;
+    (skyU.uTopColor.value as THREE.Color).copy(this.curBgColor).multiplyScalar(phase === 'night' ? 0.65 : 0.86);
+    (skyU.uHorizonColor.value as THREE.Color).copy(this.curFogColor);
+    (skyU.uSunColor.value as THREE.Color).setHex(
+      phase === 'night' ? 0x9ec0f5 : phase === 'sunset' ? 0xff9f59 : 0xfff3c8,
+    );
+    (skyU.uSunDir.value as THREE.Vector3).copy(this.sunLight.position).normalize();
+
+    // Gently drift sunlit pollen motes / dusk fireflies
+    const moteAttr = this.ambientMotes.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < moteAttr.count; i++) {
+      let mx = moteAttr.getX(i) + Math.sin(this.elapsed * 0.45 + i * 1.7) * dt * 0.22;
+      let my = moteAttr.getY(i) + Math.cos(this.elapsed * 0.62 + i * 2.1) * dt * 0.14;
+      if (mx > 22) mx = -22;
+      if (mx < -22) mx = 22;
+      if (my > 7.5) my = 0.8;
+      if (my < 0.7) my = 7.0;
+      moteAttr.setXY(i, mx, my);
+    }
+    moteAttr.needsUpdate = true;
+    const moteMat = this.ambientMotes.material as THREE.PointsMaterial;
+    moteMat.color.setHex(phase === 'night' ? 0xdff88a : phase === 'sunset' ? 0xffd28c : 0xfff6d4);
+    moteMat.opacity = phase === 'night' ? 0.82 : 0.56;
 
     this.hemiLight.color.lerp(new THREE.Color(target.hemiSky), lerpSpeed);
     this.hemiLight.groundColor.lerp(new THREE.Color(target.hemiGround), lerpSpeed);

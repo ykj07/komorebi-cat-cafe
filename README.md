@@ -1,8 +1,14 @@
-# 森间猫咖 · 日光小筑 3D (Komorebi Cat Café v9.1)
+# 森间猫咖 · 日光小筑 3D (Komorebi Cat Café v10.0)
 
 一款使用 **Three.js (WebGL 3D) + Vite + TypeScript + Web Audio API** 打造的治愈系 3D 开放山谷与海岸探索 × 放置经营小游戏。
 
-🔗 **在线直达游玩（v9.1 灵动步态版）**：https://ykj07.github.io/komorebi-cat-cafe/?v=9.1
+🔗 **在线直达游玩（v10.0 绘本光影精雕版）**：https://ykj07.github.io/komorebi-cat-cafe/?v=10.0
+
+## v10.0 绘本光影精雕大升级（全山谷高精森林 + 动漫骨骼主角 + 渐变天空与光尘）
+
+- **👧 动漫骨骼主角换装**：主角替换为 17 骨骼 PBR 动漫少女（`anime-gamer-girl`，支持 `idle-a / walk / jog` 平滑过渡），彻底告别粗糙卡通造型。
+- **🌲 全山谷森林 & 景观全员精模化**：所有基础几何体松树、橡树、秋枫树、河岸岩石全部换装高精 PBR 3D 模型（`pine_tree_hd` / `oak_tree_hd` / `maple_tree_hd` / `rock_hd`）；北侧凉亭换为白色雕花木质凉亭（`gazebo_hd`）；庭院新增高精法式圆桌（`bistro_table_hd`）、吧台手冲咖啡机（`coffee_maker_hd`）、蓝紫盛放绣球花丛（`hydrangea_hd`）与日式石灯笼（`lantern_hd`）。
+- **🌤️ 512px 绘本草地/石板/陶瓦/水波纹理 + 渐变天空穹顶 + 2048px 阴影**：草地、石板、屋顶瓦片与河面全部升级至 512px 精细手绘法线/凹凸贴图；新增随昼夜流转的渐变天空着色器与庭院浮光微尘。
 
 ## v9.1 灵敏度修复 + 骨骼动画步态 + 高精小生物
 

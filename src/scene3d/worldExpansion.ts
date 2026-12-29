@@ -183,10 +183,22 @@ function buildBroadleafTree(trunkMat: THREE.Material, palette: string[], seed: n
     leaf.rotation.set(seed + pi, seed * 0.7, pi * 0.5);
     g.add(leaf);
   }
+  const isAutumn = /^#[cdefCDEF]/.test(palette[0] ?? '');
+  swapWithHighPolyGLB(
+    g,
+    [...g.children],
+    isAutumn ? 'maple_tree_hd.glb' : 'oak_tree_hd.glb',
+    {
+      targetHeight: isAutumn ? 6.1 : 6.4,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: seed * 1.37,
+    },
+  );
   return g;
 }
 
-/** Build a slender silver-white birch tree */
+/** Build a slender silver-white birch tree (upgraded to HD PBR maple/oak GLB) */
 function buildBirchTree(birchMat: THREE.Material, seed: number): THREE.Group {
   const g = new THREE.Group();
   const bend = Math.sin(seed * 3.1) * 0.25;
@@ -213,10 +225,21 @@ function buildBirchTree(birchMat: THREE.Material, seed: number): THREE.Group {
     c.position.set(x, y, z);
     g.add(c);
   });
+  swapWithHighPolyGLB(
+    g,
+    [...g.children],
+    seed % 3 === 0 ? 'maple_tree_hd.glb' : 'oak_tree_hd.glb',
+    {
+      targetHeight: 5.9,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: seed * 2.1,
+    },
+  );
   return g;
 }
 
-/** Build a multi-tiered evergreen pine tree */
+/** Build a multi-tiered evergreen pine tree (upgraded to HD PBR pine_tree_hd.glb) */
 function buildPineTree(trunkMat: THREE.Material, seed: number): THREE.Group {
   const g = new THREE.Group();
   const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 1.8, 8), trunkMat);
@@ -237,6 +260,12 @@ function buildPineTree(trunkMat: THREE.Material, seed: number): THREE.Group {
     cone.rotation.y = seed * 0.4;
     g.add(cone);
   }
+  swapWithHighPolyGLB(g, [...g.children], 'pine_tree_hd.glb', {
+    targetHeight: 6.9,
+    groundAtZero: true,
+    centerXZ: true,
+    rotY: seed * 1.7,
+  });
   return g;
 }
 
@@ -508,12 +537,12 @@ export function buildWorldExpansion(): WorldExpansionRig {
   const waterMat = new THREE.MeshStandardMaterial({
     map: waterTex,
     bumpMap: waterBumpTex,
-    bumpScale: 0.075,
-    color: '#88d7e8',
-    roughness: 0.16,
-    metalness: 0.14,
+    bumpScale: 0.12,
+    color: '#7ed5e8',
+    roughness: 0.12,
+    metalness: 0.2,
     transparent: true,
-    opacity: 0.87,
+    opacity: 0.9,
   });
   const waterSurf = new THREE.Mesh(waterGeo, waterMat);
   waterSurf.position.y = 0.068;
@@ -604,16 +633,69 @@ export function buildWorldExpansion(): WorldExpansionRig {
     [21.7, 26.5, 0.78],
   ];
   bankRocks.forEach(([rx, rz, rr], idx) => {
+    const rockHolder = new THREE.Group();
+    rockHolder.position.set(rx, -0.05, rz);
+    rockHolder.scale.set(1.18, 0.52, 1.18);
     const rock = new THREE.Mesh(
       new THREE.DodecahedronGeometry(rr, 1),
       idx % 2 === 0 ? rockMat1 : rockMat2,
     );
     rock.scale.set(1.25, 0.58, 1.05);
-    rock.position.set(rx, rr * 0.24, rz);
+    rock.position.y = rr * 0.24;
     rock.rotation.y = idx * 1.1;
     rock.castShadow = true;
     rock.receiveShadow = true;
-    waterGroup.add(rock);
+    rockHolder.add(rock);
+    swapWithHighPolyGLB(rockHolder, [rock], 'rock_hd.glb', {
+      targetMaxDim: rr * 2.15,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: idx * 1.35,
+    });
+    waterGroup.add(rockHolder);
+  });
+
+  // v10.0 Lush blooming hydrangea shrubs & Japanese stone lanterns along the creek & courtyard
+  const hydrangeaSpots: Array<[number, number, number]> = [
+    [14.2, -5.2, 1.45],
+    [14.6, 2.2, 1.35],
+    [23.2, -3.5, 1.5],
+    [-12.2, -8.8, 1.4],
+    [9.8, -6.4, 1.35],
+    [-9.6, 9.2, 1.3],
+  ];
+  hydrangeaSpots.forEach(([hx, hz, hs], idx) => {
+    const hGroup = new THREE.Group();
+    hGroup.position.set(hx, 0, hz);
+    swapWithHighPolyGLB(hGroup, [], 'hydrangea_hd.glb', {
+      targetMaxDim: hs,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: idx * 1.2,
+    });
+    waterGroup.add(hGroup);
+  });
+
+  const lanternSpots: Array<[number, number]> = [
+    [13.8, -1.8],
+    [13.8, 2.6],
+    [23.4, -1.8],
+    [-5.2, 10.6],
+  ];
+  lanternSpots.forEach(([lx, lz], idx) => {
+    const lGroup = new THREE.Group();
+    lGroup.position.set(lx, 0, lz);
+    swapWithHighPolyGLB(lGroup, [], 'lantern_hd.glb', {
+      targetHeight: 1.95,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: idx * 0.8,
+    });
+    const lGlow = new THREE.PointLight('#ffca76', 0.75, 11, 1.6);
+    lGlow.position.set(0, 1.45, 0);
+    lGroup.add(lGlow);
+    warmPointLights.push(lGlow);
+    waterGroup.add(lGroup);
   });
 
   const reedSpots: Array<[number, number]> = [
@@ -1156,6 +1238,13 @@ export function buildWorldExpansion(): WorldExpansionRig {
   tube.rotation.x = -0.95;
   scopeGroup.add(tube);
   gazebo.add(scopeGroup);
+
+  const gazeboFallback = gazebo.children.filter((c) => c !== gLight && c !== scopeGroup);
+  swapWithHighPolyGLB(gazebo, gazeboFallback, 'gazebo_hd.glb', {
+    targetHeight: 6.1,
+    groundAtZero: true,
+    centerXZ: true,
+  });
 
   enableShadows(gazebo, true, true);
   group.add(gazebo);
