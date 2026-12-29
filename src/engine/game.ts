@@ -595,6 +595,20 @@ export class GameEngine {
     this.notify();
   }
 
+  public setLookSensitivity(value: number): void {
+    const clamped = Math.max(0.3, Math.min(2.0, Math.round(value * 20) / 20));
+    if (Math.abs(this.state.settings.lookSensitivity - clamped) < 0.001) return;
+    this.state.settings.lookSensitivity = clamped;
+    this.saveNow();
+    this.notify();
+  }
+
+  public toggleInvertLookY(): void {
+    this.state.settings.invertLookY = !this.state.settings.invertLookY;
+    this.saveNow();
+    this.notify();
+  }
+
   public recordPhotoTaken(): void {
     this.photoFlash = 1;
     this.state.stats.totalPhotosTaken += 1;

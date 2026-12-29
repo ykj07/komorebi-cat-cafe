@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ValleyLandmarkId } from '../engine/game.ts';
 import type { TimePhase } from '../types.ts';
+import { instantiateNormalizedGLB, swapWithHighPolyGLB } from './glbLoader.ts';
 import { createStoneMasonryTexture, createWoodPlankTexture } from './textures.ts';
 
 function matte(
@@ -111,8 +112,22 @@ export const VALLEY_LANDMARKS: ReadonlyArray<ValleyLandmarkDef> = [
 
 interface ButterflyRig {
   group: THREE.Group;
+  visualPivot: THREE.Group;
   leftWing: THREE.Mesh;
   rightWing: THREE.Mesh;
+  hasGlb: boolean;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  baseY: number;
+  speed: number;
+  phase: number;
+}
+
+interface BeeRig {
+  group: THREE.Group;
+  visualPivot: THREE.Group;
   cx: number;
   cz: number;
   rx: number;
@@ -335,7 +350,7 @@ export function buildValleyLivingProps(): ValleyLivingPropsRig {
   // 3. Handcrafted Crossroads Directional Signpost
   group.add(buildCrossroadsSignpost(darkTimberMat));
 
-  // 4. Articulated 3D Flapping Butterflies (visible during morning & afternoon)
+  // 4. Sculpted High-Poly PBR Butterflies (butterfly_hd.glb) + Fuzzy Bumblebees (bee_hd.glb)
   const butterfliesGroup = new THREE.Group();
   const butterflies: ButterflyRig[] = [];
   const bfSpecs: Array<[number, number, number, number, number, number, string]> = [
@@ -356,6 +371,9 @@ export function buildValleyLivingProps(): ValleyLivingPropsRig {
 
   bfSpecs.forEach(([cx, cz, rx, rz, baseY, speed, col], idx) => {
     const bGroup = new THREE.Group();
+    const visualPivot = new THREE.Group();
+    bGroup.add(visualPivot);
+
     const wingMat = new THREE.MeshStandardMaterial({
       color: col,
       emissive: col,
@@ -365,21 +383,24 @@ export function buildValleyLivingProps(): ValleyLivingPropsRig {
     });
     const body = new THREE.Mesh(bodyGeo, bfBodyMat);
     body.rotation.x = Math.PI / 2;
-    bGroup.add(body);
+    visualPivot.add(body);
 
     const leftWing = new THREE.Mesh(wingGeo, wingMat);
     leftWing.rotation.y = Math.PI;
-    bGroup.add(leftWing);
+    visualPivot.add(leftWing);
 
     const rightWing = new THREE.Mesh(wingGeo, wingMat);
-    bGroup.add(rightWing);
+    visualPivot.add(rightWing);
 
     bGroup.position.set(cx, baseY, cz);
     butterfliesGroup.add(bGroup);
-    butterflies.push({
+
+    const rig: ButterflyRig = {
       group: bGroup,
+      visualPivot,
       leftWing,
       rightWing,
+      hasGlb: false,
       cx,
       cz,
       rx,
@@ -387,9 +408,70 @@ export function buildValleyLivingProps(): ValleyLivingPropsRig {
       baseY,
       speed,
       phase: idx * 1.15,
-    });
+    };
+    butterflies.push(rig);
+
+    swapWithHighPolyGLB(
+      visualPivot,
+      [body, leftWing, rightWing],
+      'butterfly_hd.glb',
+      {
+        targetMaxDim: 0.5,
+        groundAtZero: false,
+        centerXZ: true,
+        castShadow: false,
+        receiveShadow: false,
+      },
+      () => {
+        rig.hasGlb = true;
+      },
+    );
   });
   group.add(butterfliesGroup);
+
+  // 4b. Sculpted Full-PBR Fuzzy Bumblebees (bee_hd.glb) buzzing around garden plots & wild honeycombs!
+  const beesGroup = new THREE.Group();
+  const bees: BeeRig[] = [];
+  const beeSpecs: Array<[number, number, number, number, number, number]> = [
+    [-11.8, -0.4, 2.2, 1.8, 1.35, 1.05], // Garden flower beds (coffee & berry plots)
+    [-9.4, 1.2, 2.0, 1.7, 1.48, -0.95], // Garden honeyflower & matcha plots
+    [-7.2, -2.5, 1.8, 1.5, 1.62, 1.12], // Courtyard sakura & flower border
+    [-1.8, -18.5, 1.6, 1.4, 1.28, 1.18], // Northern wild honeycomb
+    [28.4, 4.5, 1.7, 1.5, 1.32, -1.08], // Eastern wild honeycomb
+    [3.8, 5.2, 2.1, 1.6, 1.45, 0.92], // Café patio floral planters
+  ];
+
+  beeSpecs.forEach(([cx, cz, rx, rz, baseY, speed], idx) => {
+    const beeGroup = new THREE.Group();
+    const visualPivot = new THREE.Group();
+    beeGroup.add(visualPivot);
+    beeGroup.position.set(cx, baseY, cz);
+    beesGroup.add(beeGroup);
+    bees.push({
+      group: beeGroup,
+      visualPivot,
+      cx,
+      cz,
+      rx,
+      rz,
+      baseY,
+      speed,
+      phase: idx * 1.35,
+    });
+
+    void instantiateNormalizedGLB('bee_hd.glb', {
+      targetMaxDim: 0.36,
+      groundAtZero: false,
+      centerXZ: true,
+      castShadow: false,
+      receiveShadow: false,
+    })
+      .then((inst) => {
+        visualPivot.add(inst.root);
+      })
+      .catch(() => {});
+  });
+  group.add(beesGroup);
 
   // 5. Ambient Sunset & Nighttime Glowing 3D Fireflies (24 orbs)
   const firefliesGroup = new THREE.Group();
@@ -455,9 +537,10 @@ export function buildValleyLivingProps(): ValleyLivingPropsRig {
       boatPivot.rotation.x = Math.cos(elapsed * 1.1) * 0.04;
       boatPivot.position.y = 0.18 + Math.sin(elapsed * 1.8) * 0.022;
 
-      // 3. Daytime butterflies flutter gracefully
+      // 3. Daytime PBR butterflies & buzzing fuzzy bumblebees flutter gracefully
       const isDay = phase === 'morning' || phase === 'afternoon';
       butterfliesGroup.visible = isDay;
+      beesGroup.visible = isDay || phase === 'sunset';
       if (isDay) {
         for (const bf of butterflies) {
           const t = elapsed * bf.speed + bf.phase;
@@ -465,11 +548,40 @@ export function buildValleyLivingProps(): ValleyLivingPropsRig {
           const nz = bf.cz + Math.sin(t * 2) * bf.rz * 0.55;
           const dx = -Math.sin(t) * bf.rx * bf.speed;
           const dz = Math.cos(t * 2) * bf.rz * 1.1 * bf.speed;
-          bf.group.position.set(nx, bf.baseY + Math.sin(elapsed * 3.8 + bf.phase) * 0.25, nz);
+          const lift = Math.sin(elapsed * 4.4 + bf.phase) * 0.24;
+          bf.group.position.set(nx, bf.baseY + lift, nz);
           bf.group.rotation.y = Math.atan2(dx, dz);
-          const flap = Math.sin(elapsed * 16 + bf.phase) * 0.72;
-          bf.leftWing.rotation.z = -flap;
-          bf.rightWing.rotation.z = flap;
+
+          if (bf.hasGlb) {
+            // Organic wing-beat pulse & airy banking on sculpted PBR butterfly
+            const flutter = Math.sin(elapsed * 15 + bf.phase);
+            bf.visualPivot.scale.set(1 - Math.abs(flutter) * 0.24, 1 + flutter * 0.1, 1);
+            bf.visualPivot.rotation.z = Math.sin(t) * 0.26;
+            bf.visualPivot.rotation.x = Math.cos(elapsed * 4.4 + bf.phase) * 0.16;
+          } else {
+            const flap = Math.sin(elapsed * 16 + bf.phase) * 0.72;
+            bf.leftWing.rotation.z = -flap;
+            bf.rightWing.rotation.z = flap;
+          }
+        }
+      }
+
+      if (beesGroup.visible) {
+        for (const bee of bees) {
+          // Authentic bumblebee flight: gentle figure-8 swoops with brief nectar-hover slowdowns & micro-buzz!
+          const rawT = elapsed * bee.speed + bee.phase;
+          const hoverWarp = rawT + Math.sin(rawT * 2.0) * 0.28;
+          const nx = bee.cx + Math.sin(hoverWarp) * bee.rx;
+          const nz = bee.cz + Math.sin(hoverWarp * 2.0) * bee.rz * 0.6;
+          const dx = Math.cos(hoverWarp) * bee.rx * bee.speed;
+          const dz = Math.cos(hoverWarp * 2.0) * 2.0 * bee.rz * 0.6 * bee.speed;
+          const microBuzz = Math.sin(elapsed * 42 + bee.phase * 7) * 0.028;
+          const flowerDip = Math.sin(elapsed * 2.6 + bee.phase) * 0.26;
+
+          bee.group.position.set(nx, bee.baseY + flowerDip + microBuzz, nz);
+          bee.group.rotation.y = Math.atan2(dx, dz);
+          bee.visualPivot.rotation.z = Math.sin(hoverWarp) * 0.2 + Math.sin(elapsed * 36 + bee.phase) * 0.05;
+          bee.visualPivot.rotation.x = 0.14 + Math.cos(elapsed * 2.6 + bee.phase) * 0.12;
         }
       }
 

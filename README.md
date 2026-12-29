@@ -1,8 +1,15 @@
-# 森间猫咖 · 日光小筑 3D (Komorebi Cat Café v9.0)
+# 森间猫咖 · 日光小筑 3D (Komorebi Cat Café v9.1)
 
 一款使用 **Three.js (WebGL 3D) + Vite + TypeScript + Web Audio API** 打造的治愈系 3D 开放山谷与海岸探索 × 放置经营小游戏。
 
-🔗 **在线直达游玩（v9.0 高精模型版）**：https://ykj07.github.io/komorebi-cat-cafe/?v=9
+🔗 **在线直达游玩（v9.1 灵动步态版）**：https://ykj07.github.io/komorebi-cat-cafe/?v=9.1
+
+## v9.1 灵敏度修复 + 骨骼动画步态 + 高精小生物
+
+- **🎯 镜头灵敏度**：第一人称视角改为指数平滑阻尼 + 单帧位移上限，消除抖动/甩飞；新增灵敏度滑杆（0.3–2.0）、快捷 −/+ 按钮与 Y 轴反转，狙击镜自动降灵敏度。
+- **🚶 主角骨骼动画**：主角换为带骨骼的写实人物（Idle / Walk / Run 动画交叉淡入，播放速度与真实移速匹配），加入加减速惯性与转弯侧倾。
+- **🦊 野生动物真实步态**：赤狐、柴犬、花鹿、羊驼使用骨骼走/跑/吃草动画，先转身再起步；白鹳、火烈鸟、鹦鹉拥有扑翼动画。
+- **🐝 高精蜜蜂/蝴蝶/采集物**：蜜蜂、蝴蝶、蜂巢、蘑菇、蓝莓、松果换成 PBR 精模；猫咪与访客改为朝向前进方向的灵动小跑与步伐摆动。
 
 ## v9.0 全场高精 PBR 3D 模型大换血（21 个全贴图精模 + Meshoptimizer 极速优化）
 
@@ -22,7 +29,10 @@
 
 - 高精 PBR 动物、角色、灯塔、帆船、树木与许愿井 `.glb` 模型源自 **Mint Free 3D Models**（`mintdotgg/free-3d-models`，**CC0-1.0 Universal** 公共领域协议）；
 - Blender 精雕 AWP 狙击枪与 AK-47 步枪模型源自 `StarKnightt/counter-strike-in-browser`（**MIT License**）；
-- 骨骼动画羊驼/幼鹿/小丑鱼/手枪/钓竿模型源自 **Quaternius**（**CC0-1.0 Universal**）。
+- 骨骼动画羊驼/幼鹿/小丑鱼/手枪/钓竿模型源自 **Quaternius**（**CC0-1.0 Universal**）；
+- 骨骼动画主角模型源自 `kelvinbiffi/agentopolis`（**MIT License**）；柴犬源自 **Quaternius**（CC0）；
+- 赤狐 `Fox.glb` 源自 **Khronos glTF-Sample-Assets**（CC0 / CC-BY 4.0，原作者 PixelMannen & tomkranis）；
+- 白鹳、火烈鸟、鹦鹉源自 **three.js examples**（MIT License，原作 mirada / ro.me）。
 
 ## 本地运行与构建
 

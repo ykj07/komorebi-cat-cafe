@@ -79,6 +79,8 @@ export function createInitialSaveState(): GameSaveState {
       rainAudioEnabled: true,
       lockedPhase: 'auto',
       lockedWeather: 'auto',
+      lookSensitivity: 1.0,
+      invertLookY: false,
     },
   };
 }
@@ -211,6 +213,11 @@ export function sanitizeSaveState(raw: unknown): GameSaveState | null {
     settings: {
       ...base.settings,
       ...(data.settings && typeof data.settings === 'object' ? data.settings : {}),
+      lookSensitivity:
+        data.settings && typeof data.settings.lookSensitivity === 'number' && !Number.isNaN(data.settings.lookSensitivity)
+          ? Math.max(0.3, Math.min(2.0, Math.round(data.settings.lookSensitivity * 20) / 20))
+          : 1.0,
+      invertLookY: Boolean(data.settings?.invertLookY),
     },
   };
 }

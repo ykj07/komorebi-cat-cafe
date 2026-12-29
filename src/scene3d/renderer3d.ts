@@ -206,7 +206,10 @@ export class Scene3DRenderer {
   // Playable 3D Barista Avatar
   private playerRig: PlayerAvatarRig;
   private playerPos = new THREE.Vector3(-0.8, 0.18, 0.6);
+  private playerVelX = 0;
+  private playerVelZ = 0;
   private playerYaw = 0;
+  private playerBank = 0;
   private playerWalkPhase = 0;
   private playerHop = 0;
   private hasPlayerMoved = false;
@@ -218,11 +221,16 @@ export class Scene3DRenderer {
   private currentNearbyPrompt: NearbyPrompt | null = null;
   private lastPromptLabel = '';
 
-  // First-Person View (FPV) state
+  // First-Person View (FPV) state & v9.1 smooth damped sensitivity
   private isFirstPerson = false;
   private fpvYaw = Math.PI - 0.12;
   private fpvPitch = -0.05;
+  private fpvYawTarget = Math.PI - 0.12;
+  private fpvPitchTarget = -0.05;
+  private lookSensitivity = 1.0;
+  private invertLookY = false;
   private isDraggingFpv = false;
+  private dragMovedDist = 0;
   private lastDragPos = { x: 0, y: 0 };
   private savedThirdPersonPos = new THREE.Vector3();
   private savedThirdPersonTarget = new THREE.Vector3();
@@ -230,7 +238,9 @@ export class Scene3DRenderer {
 
   private catRigs = new Map<string, CatMeshRig>();
   private catVisualPos = new Map<string, { x: number; z: number }>();
+  private catHeading = new Map<string, number>();
   private visitorRigs = new Map<number, VisitorMeshRig>();
+  private visitorPrevPos = new Map<number, { x: number; z: number }>();
   private specialGuestRig: SpecialGuestMeshRig | null = null;
   private collectibleMeshes = new Map<number, CollectibleMeshEntry>();
   private burstParticles3D: BurstParticle3D[] = [];
@@ -308,10 +318,15 @@ export class Scene3DRenderer {
     this.fpvWeapons = new FpvViewmodelRig();
     this.camera.add(this.fpvWeapons.root);
 
+    this.lookSensitivity = engine.state.settings.lookSensitivity ?? 1.0;
+    this.invertLookY = Boolean(engine.state.settings.invertLookY);
+
     this.controls = new OrbitControls(this.camera, webglCanvas);
     this.controls.target.set(this.playerPos.x, 1.1, this.playerPos.z);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
+    this.controls.dampingFactor = 0.095;
+    this.controls.rotateSpeed = 0.54 * this.lookSensitivity;
+    this.controls.zoomSpeed = 0.76;
     this.controls.enablePan = false;
     this.controls.minDistance = 8.0;
     this.controls.maxDistance = 64;
@@ -623,7 +638,7 @@ export class Scene3DRenderer {
 
     this.fpvWeapons.triggerFire(kind);
     if (this.isFirstPerson) {
-      this.fpvPitch = Math.min(0.68, this.fpvPitch + (kind === 'sniper' ? 0.032 : 0.012));
+      this.fpvPitchTarget = Math.min(0.68, this.fpvPitchTarget + (kind === 'sniper' ? 0.026 : 0.01));
     }
 
     const aimNdc = ndc ?? new THREE.Vector2(0, 0);
@@ -664,6 +679,15 @@ export class Scene3DRenderer {
     return true;
   }
 
+  public setLookSensitivity(value: number): void {
+    this.lookSensitivity = Math.max(0.3, Math.min(2.0, value));
+    this.controls.rotateSpeed = 0.54 * this.lookSensitivity;
+  }
+
+  public setInvertLookY(invert: boolean): void {
+    this.invertLookY = invert;
+  }
+
   public getCameraPresetLabel(): string {
     return CAMERA_PRESETS[this.currentPreset].label;
   }
@@ -684,6 +708,8 @@ export class Scene3DRenderer {
       this.playerRig.group.visible = false;
       this.fpvYaw = this.hasPlayerMoved ? this.playerYaw : Math.PI - 0.14;
       this.fpvPitch = -0.05;
+      this.fpvYawTarget = this.fpvYaw;
+      this.fpvPitchTarget = this.fpvPitch;
     } else {
       if (this.isScoped) this.setSniperScope(false);
       this.isDraggingFpv = false;
@@ -872,6 +898,7 @@ export class Scene3DRenderer {
     this.webglCanvas.addEventListener('pointerdown', (e) => {
       if (e.button === 2) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
+      this.dragMovedDist = 0;
       if (this.isFirstPerson) {
         this.isDraggingFpv = true;
         this.lastDragPos = { x: e.clientX, y: e.clientY };
@@ -890,19 +917,28 @@ export class Scene3DRenderer {
         e.clientX - this.pointerDownPos.x,
         e.clientY - this.pointerDownPos.y,
       );
-      if (dist > 7) return;
+      if (dist > 5 || this.dragMovedDist > 6) return;
       this.handleCanvasTap(e.clientX, e.clientY);
     });
 
     this.webglCanvas.addEventListener('pointermove', (e) => {
       if (this.isFirstPerson && this.isDraggingFpv) {
-        const dx = e.clientX - this.lastDragPos.x;
-        const dy = e.clientY - this.lastDragPos.y;
+        const rawDx = e.clientX - this.lastDragPos.x;
+        const rawDy = e.clientY - this.lastDragPos.y;
         this.lastDragPos = { x: e.clientX, y: e.clientY };
-        const sens = this.isScoped ? 0.0017 : 0.0052;
-        this.fpvYaw -= dx * sens;
-        this.fpvPitch = Math.max(-0.72, Math.min(0.62, this.fpvPitch - dy * (sens * 0.85)));
-        this.playerYaw = this.fpvYaw;
+        // Clamp extreme per-event jumps (e.g. touch/trackpad focus spikes) so camera never whips
+        const dx = Math.max(-64, Math.min(64, rawDx));
+        const dy = Math.max(-64, Math.min(64, rawDy));
+        this.dragMovedDist += Math.hypot(dx, dy);
+
+        const baseSens = this.isScoped ? 0.00072 : 0.0023;
+        const sens = baseSens * this.lookSensitivity;
+        const ySign = this.invertLookY ? 1 : -1;
+        this.fpvYawTarget -= dx * sens;
+        this.fpvPitchTarget = Math.max(
+          -0.76,
+          Math.min(0.68, this.fpvPitchTarget + ySign * dy * (sens * 0.82)),
+        );
         return;
       }
 
@@ -1152,19 +1188,25 @@ export class Scene3DRenderer {
     const playerGroundY = getGroundHeight(this.playerPos.x, this.playerPos.z);
 
     if (this.isFirstPerson) {
+      // Smooth exponential look damping removes pointer jitter while staying crisp & responsive
+      const lookSmooth = 1 - Math.exp(-20 * safeDt);
+      this.fpvYaw += (this.fpvYawTarget - this.fpvYaw) * lookSmooth;
+      this.fpvPitch += (this.fpvPitchTarget - this.fpvPitch) * lookSmooth;
+      this.playerYaw = this.fpvYaw;
+
       const hopY = Math.sin(this.playerHop * Math.PI) * 0.35;
       const headBob =
         this.playerWalkPhase > 0
-          ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.07
-          : Math.sin(this.elapsed * 2) * 0.012;
+          ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.055
+          : Math.sin(this.elapsed * 2) * 0.01;
       const eyeY = playerGroundY + 1.62 + hopY + (this.isScoped ? 0 : headBob);
 
       this.camera.position.lerp(
         new THREE.Vector3(this.playerPos.x, eyeY, this.playerPos.z),
         Math.min(1, safeDt * 18),
       );
-      const swayYaw = this.isScoped ? Math.sin(this.elapsed * 1.35) * 0.0022 : 0;
-      const swayPitch = this.isScoped ? Math.cos(this.elapsed * 0.95) * 0.0018 : 0;
+      const swayYaw = this.isScoped ? Math.sin(this.elapsed * 1.35) * 0.0018 : 0;
+      const swayPitch = this.isScoped ? Math.cos(this.elapsed * 0.95) * 0.0014 : 0;
       const lookDir = new THREE.Vector3(
         Math.sin(this.fpvYaw + swayYaw) * Math.cos(this.fpvPitch + swayPitch),
         Math.sin(this.fpvPitch + swayPitch),
@@ -1224,8 +1266,8 @@ export class Scene3DRenderer {
       }
     }
     this.syncUpgradesAndPlots(safeDt);
-    this.syncCats();
-    this.syncVisitors();
+    this.syncCats(safeDt);
+    this.syncVisitors(safeDt);
     this.syncSpecialGuest();
     this.syncCollectibles();
     this.updateWeatherParticles(safeDt);
@@ -1251,11 +1293,13 @@ export class Scene3DRenderer {
       this.keysPressed.has('ShiftLeft') ||
       this.keysPressed.has('ShiftRight');
 
-    let moveX = 0;
-    let moveZ = 0;
-    const baseSpeed = this.isFirstPerson ? 5.6 : 6.8;
-    const maxSpeed = isSprinting ? baseSpeed * 1.55 : baseSpeed;
+    const walkSpeed = this.isFirstPerson ? 5.2 : 5.6;
+    const runSpeed = walkSpeed * 1.62;
+    const targetSpeed = isSprinting ? runSpeed : walkSpeed;
     const rawLen = Math.hypot(inputForward, inputRight);
+
+    let desiredVx = 0;
+    let desiredVz = 0;
 
     if (rawLen > 0.04) {
       const camForward = this.isFirstPerson
@@ -1275,8 +1319,8 @@ export class Scene3DRenderer {
         .add(camRight.multiplyScalar(inputRight / rawLen));
       if (moveVec.lengthSq() > 0.001) {
         moveVec.normalize();
-        moveX = moveVec.x * maxSpeed * mag * dt;
-        moveZ = moveVec.z * maxSpeed * mag * dt;
+        desiredVx = moveVec.x * targetSpeed * mag;
+        desiredVz = moveVec.z * targetSpeed * mag;
       }
     } else if (this.walkDestination) {
       const dx = this.walkDestination.x - this.playerPos.x;
@@ -1286,15 +1330,25 @@ export class Scene3DRenderer {
         this.walkDestination = null;
         this.playerRig.walkTargetRing.visible = false;
       } else {
-        const step = Math.min(dist, maxSpeed * dt);
-        moveX = (dx / dist) * step;
-        moveZ = (dz / dist) * step;
+        const arrivalSpeed = Math.min(targetSpeed, dist * 3.8 + 0.9);
+        desiredVx = (dx / dist) * arrivalSpeed;
+        desiredVz = (dz / dist) * arrivalSpeed;
       }
     }
 
-    const moveDist = Math.hypot(moveX, moveZ);
-    const isMoving = moveDist > 0.001;
-    if (isMoving) {
+    // Smooth weighted acceleration & deceleration so starts/stops feel natural & physical
+    const hasIntent = Math.hypot(desiredVx, desiredVz) > 0.05;
+    const accelRate = hasIntent ? 11.5 : 14.0;
+    const velLerp = 1 - Math.exp(-accelRate * dt);
+    this.playerVelX += (desiredVx - this.playerVelX) * velLerp;
+    this.playerVelZ += (desiredVz - this.playerVelZ) * velLerp;
+
+    const moveX = this.playerVelX * dt;
+    const moveZ = this.playerVelZ * dt;
+    const prevX = this.playerPos.x;
+    const prevZ = this.playerPos.z;
+
+    if (Math.hypot(moveX, moveZ) > 0.0005) {
       this.hasPlayerMoved = true;
       const nextSafe = resolveWorldCollision(
         this.playerPos.x + moveX,
@@ -1303,44 +1357,74 @@ export class Scene3DRenderer {
       );
       this.playerPos.x = nextSafe.x;
       this.playerPos.z = nextSafe.z;
+    }
 
+    const actualDx = this.playerPos.x - prevX;
+    const actualDz = this.playerPos.z - prevZ;
+    const actualSpeed = Math.hypot(actualDx, actualDz) / Math.max(0.001, dt);
+    const isMoving = actualSpeed > 0.22;
+
+    if (isMoving) {
       if (!this.isFirstPerson) {
-        const targetYaw = Math.atan2(moveX, moveZ);
-        this.playerYaw = lerpAngle(this.playerYaw, targetYaw, Math.min(1, dt * 14));
+        const targetYaw = Math.atan2(actualDx, actualDz);
+        const prevYaw = this.playerYaw;
+        this.playerYaw = lerpAngle(this.playerYaw, targetYaw, Math.min(1, dt * 11));
+        let yawDiff = ((this.playerYaw - prevYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+        if (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        const targetBank = Math.max(-0.14, Math.min(0.14, -yawDiff * 2.4));
+        this.playerBank += (targetBank - this.playerBank) * Math.min(1, dt * 9);
       } else {
         this.playerYaw = this.fpvYaw;
+        this.playerBank += (0 - this.playerBank) * Math.min(1, dt * 10);
       }
-      this.playerWalkPhase +=
-        dt * (isSprinting ? 14.5 : 8.5 + Math.min(1, moveDist / Math.max(0.001, maxSpeed * dt)) * 4.5);
+      this.playerWalkPhase += dt * (isSprinting ? 13.5 : 8.2 + Math.min(1, actualSpeed / walkSpeed) * 3.8);
     } else {
       this.playerWalkPhase = 0;
+      this.playerBank += (0 - this.playerBank) * Math.min(1, dt * 10);
     }
 
     if (this.playerHop > 0) {
       this.playerHop = Math.max(0, this.playerHop - dt * 3.8);
     }
 
-    // Apply articulated animation + smooth elevation across bridge, patio, gazebo & pier!
-    const hopY = Math.sin(this.playerHop * Math.PI) * 0.45;
-    const stride = isMoving ? Math.sin(this.playerWalkPhase) : 0;
-    const walkBob = isMoving
-      ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.12
-      : Math.sin(this.elapsed * 2.4) * 0.025;
+    // Drive real skeletal Idle / Walk / Run crossfades matched directly to actual ground speed!
+    const mode: 'idle' | 'walk' | 'run' = !isMoving
+      ? 'idle'
+      : actualSpeed > walkSpeed * 1.22
+        ? 'run'
+        : 'walk';
+    const speedRatio = mode === 'run' ? actualSpeed / runSpeed : actualSpeed / walkSpeed;
+    this.playerRig.updateLocomotion(mode, speedRatio, dt);
 
+    // Smooth ground elevation across bridge, patio, gazebo & pier
+    const hopY = Math.sin(this.playerHop * Math.PI) * 0.42;
     const targetGroundY = getGroundHeight(this.playerPos.x, this.playerPos.z);
     this.playerPos.y += (targetGroundY - this.playerPos.y) * Math.min(1, dt * 18);
 
-    this.playerRig.group.position.set(
-      this.playerPos.x,
-      this.playerPos.y + hopY + walkBob,
-      this.playerPos.z,
-    );
-    this.playerRig.bodyPivot.rotation.y = this.playerYaw;
-    this.playerRig.leftLeg.rotation.x = stride * 0.65;
-    this.playerRig.rightLeg.rotation.x = -stride * 0.65;
-    this.playerRig.leftArm.rotation.x = -stride * 0.55;
-    this.playerRig.rightArm.rotation.x = stride * 0.55;
-    this.playerRig.headGroup.rotation.z = isMoving ? Math.sin(this.playerWalkPhase) * 0.05 : 0;
+    if (this.playerRig.hasSkeletalRig) {
+      // Real skeletal animation already moves knees/hips naturally — zero fake bobbing!
+      this.playerRig.group.position.set(this.playerPos.x, this.playerPos.y + hopY, this.playerPos.z);
+      this.playerRig.bodyPivot.rotation.y = this.playerYaw;
+      this.playerRig.bodyPivot.rotation.z = this.playerBank;
+    } else {
+      // Fallback procedural animation if offline without GLB
+      const stride = isMoving ? Math.sin(this.playerWalkPhase) : 0;
+      const walkBob = isMoving
+        ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.12
+        : Math.sin(this.elapsed * 2.4) * 0.025;
+      this.playerRig.group.position.set(
+        this.playerPos.x,
+        this.playerPos.y + hopY + walkBob,
+        this.playerPos.z,
+      );
+      this.playerRig.bodyPivot.rotation.y = this.playerYaw;
+      this.playerRig.bodyPivot.rotation.z = this.playerBank;
+      this.playerRig.leftLeg.rotation.x = stride * 0.65;
+      this.playerRig.rightLeg.rotation.x = -stride * 0.65;
+      this.playerRig.leftArm.rotation.x = -stride * 0.55;
+      this.playerRig.rightArm.rotation.x = stride * 0.55;
+      this.playerRig.headGroup.rotation.z = isMoving ? Math.sin(this.playerWalkPhase) * 0.05 : 0;
+    }
 
     if (this.playerRig.walkTargetRing.visible) {
       const pulse = 0.85 + Math.sin(this.elapsed * 7) * 0.2;
@@ -1616,8 +1700,10 @@ export class Scene3DRenderer {
     }
   }
 
-  private syncCats(): void {
+  private syncCats(dt: number): void {
     const activeIds = new Set<string>();
+    const smooth = Math.min(1, dt * 10);
+
     for (const cat of this.engine.cats) {
       activeIds.add(cat.id);
       let rig = this.catRigs.get(cat.id);
@@ -1630,28 +1716,65 @@ export class Scene3DRenderer {
       // Resolve 3D world collisions so cats NEVER clip through counter, tables, plots, or fountain!
       const raw = simTo3D(cat.x, cat.y, 0);
       const safe = resolveWorldCollision(raw.x, raw.z, 0.62);
+      const prev = this.catVisualPos.get(cat.id) ?? safe;
+      const dx = safe.x - prev.x;
+      const dz = safe.z - prev.z;
+      const speed = Math.hypot(dx, dz) / Math.max(0.001, dt);
       this.catVisualPos.set(cat.id, safe);
 
       const onPatio = safe.x > -4.8 && safe.x < 9.4 && safe.z > -2.8 && safe.z < 5.3;
       const baseY = onPatio ? 0.2 : 0.04;
-      const walkBob =
-        cat.state === 'walk'
-          ? Math.abs(Math.sin(cat.walkPhase)) * 0.2
-          : Math.sin(this.elapsed * 2.5 + cat.x) * 0.035;
-      rig.group.position.set(safe.x, baseY + cat.bounceY * 0.06 + walkBob, safe.z);
+      const isWalking = cat.state === 'walk' || speed > 0.18;
 
-      let targetAngle = cat.facing >= 0 ? 0 : Math.PI;
-      if (this.isFirstPerson) {
+      // True 3D nose-first heading (local cat nose faces +X -> yaw = atan2(-dz, dx))!
+      let targetAngle = this.catHeading.get(cat.id) ?? (cat.facing >= 0 ? 0 : Math.PI);
+      if (speed > 0.14) {
+        targetAngle = Math.atan2(-dz, dx);
+        this.catHeading.set(cat.id, targetAngle);
+      } else {
         const distToPlayer = Math.hypot(this.playerPos.x - safe.x, this.playerPos.z - safe.z);
-        if (distToPlayer < 5.0) {
+        if (distToPlayer < 4.8) {
+          // Curious cat turns softly to look at the player when nearby!
           targetAngle = Math.atan2(-(this.playerPos.z - safe.z), this.playerPos.x - safe.x);
         }
       }
-      rig.bodyPivot.rotation.y = lerpAngle(rig.bodyPivot.rotation.y, targetAngle, 0.16);
+      rig.bodyPivot.rotation.y = lerpAngle(rig.bodyPivot.rotation.y, targetAngle, Math.min(1, dt * 8.5));
 
+      const p = cat.walkPhase;
       const sq = Math.sin(cat.squash * Math.PI);
-      rig.bodyPivot.scale.set(1 + sq * 0.24, 1 - sq * 0.18, 1 + sq * 0.24);
-      rig.tailPivot.rotation.y = Math.sin(this.elapsed * (cat.state === 'happy' ? 13 : 4)) * 0.48;
+
+      if (isWalking) {
+        // Lively quadrupedal pitter-patter gait: crisp double-beat paw hop, trot pitch-rock & hip waddle!
+        const hop = Math.pow(Math.abs(Math.sin(p)), 1.3) * 0.15;
+        const trotPitch = Math.sin(p * 2) * 0.085;
+        const hipRoll = Math.sin(p) * 0.095;
+        const strideStretch = Math.sin(p * 2 - 0.55) * 0.055;
+
+        rig.group.position.set(safe.x, baseY + cat.bounceY * 0.06 + hop, safe.z);
+        rig.bodyPivot.rotation.z += (trotPitch - rig.bodyPivot.rotation.z) * smooth;
+        rig.bodyPivot.rotation.x += (hipRoll - rig.bodyPivot.rotation.x) * smooth;
+        rig.bodyPivot.scale.set(
+          (1 + strideStretch) * (1 + sq * 0.22),
+          (1 - strideStretch * 0.85) * (1 - sq * 0.16),
+          (1 - strideStretch * 0.35) * (1 + sq * 0.22),
+        );
+      } else {
+        // Relaxed breathing & playful happy hop when idle/petted
+        const breath = Math.sin(this.elapsed * 2.4 + cat.x * 0.3);
+        const happyHop = cat.state === 'happy' ? Math.abs(Math.sin(this.elapsed * 9.5)) * 0.16 : 0;
+        const idleTilt = cat.state === 'happy' ? Math.sin(this.elapsed * 6.0) * 0.07 : breath * 0.018;
+
+        rig.group.position.set(safe.x, baseY + cat.bounceY * 0.06 + happyHop, safe.z);
+        rig.bodyPivot.rotation.z += (0 - rig.bodyPivot.rotation.z) * smooth;
+        rig.bodyPivot.rotation.x += (idleTilt - rig.bodyPivot.rotation.x) * smooth;
+        rig.bodyPivot.scale.set(
+          (1 - breath * 0.016) * (1 + sq * 0.24),
+          (1 + breath * 0.024) * (1 - sq * 0.18),
+          (1 - breath * 0.016) * (1 + sq * 0.24),
+        );
+      }
+
+      rig.tailPivot.rotation.y = Math.sin(this.elapsed * (cat.state === 'happy' ? 13 : 4.5)) * 0.48;
 
       const acc = this.engine.state.catAccessories[cat.id] ?? 'none';
       if (rig.currentAcc !== acc) {
@@ -1668,12 +1791,15 @@ export class Scene3DRenderer {
         this.scene.remove(rig.group);
         this.catRigs.delete(id);
         this.catVisualPos.delete(id);
+        this.catHeading.delete(id);
       }
     }
   }
 
-  private syncVisitors(): void {
+  private syncVisitors(dt: number): void {
     const activeUids = new Set<number>();
+    const smooth = Math.min(1, dt * 9.5);
+
     for (const v of this.engine.visitors) {
       activeUids.add(v.uid);
       let rig = this.visitorRigs.get(v.uid);
@@ -1686,20 +1812,49 @@ export class Scene3DRenderer {
       const raw = simTo3D(v.x, v.y, 0);
       const isSeated = v.state === 'waiting' || v.state === 'drinking';
       const posXZ = isSeated ? { x: raw.x, z: raw.z } : resolveWorldCollision(raw.x, raw.z, 0.55);
+      const prev = this.visitorPrevPos.get(v.uid) ?? posXZ;
+      const dx = posXZ.x - prev.x;
+      const dz = posXZ.z - prev.z;
+      const moveSpeed = Math.hypot(dx, dz) / Math.max(0.001, dt);
+      this.visitorPrevPos.set(v.uid, posXZ);
 
-      const baseY = isSeated ? 0.34 : 0.18;
-      const walkBob = !isSeated
-        ? Math.abs(Math.sin(v.walkPhase)) * 0.22
-        : Math.sin(this.elapsed * 2 + v.uid) * 0.025;
-      rig.group.position.set(posXZ.x, baseY + walkBob, posXZ.z);
+      const baseY = isSeated ? 0.34 : 0.14;
+      const sq = Math.sin(v.squash * Math.PI);
 
-      // Face table (+Z) cleanly when seated
-      if (isSeated) {
-        rig.bodyPivot.rotation.y = lerpAngle(rig.bodyPivot.rotation.y, 0, 0.2);
+      if (!isSeated) {
+        // Turn nose-first toward true 3D walking direction + lively bipedal stroll sway!
+        if (moveSpeed > 0.12) {
+          const walkYaw = Math.atan2(dx, dz);
+          rig.bodyPivot.rotation.y = lerpAngle(rig.bodyPivot.rotation.y, walkYaw, Math.min(1, dt * 9.0));
+        }
+        const p = v.walkPhase;
+        const stepLift = Math.pow(Math.abs(Math.sin(p)), 1.2) * 0.17;
+        const sideSway = Math.sin(p) * 0.11;
+        const fwdLean = 0.075 + Math.sin(p * 2) * 0.04;
+        const stepElastic = Math.sin(p * 2 - 0.5) * 0.045;
+
+        rig.group.position.set(posXZ.x, baseY + stepLift, posXZ.z);
+        rig.bodyPivot.rotation.z += (sideSway - rig.bodyPivot.rotation.z) * smooth;
+        rig.bodyPivot.rotation.x += (fwdLean - rig.bodyPivot.rotation.x) * smooth;
+        rig.bodyPivot.scale.set(
+          (1 - stepElastic * 0.6) * (1 + sq * 0.22),
+          (1 + stepElastic) * (1 - sq * 0.16),
+          (1 - stepElastic * 0.6) * (1 + sq * 0.22),
+        );
+      } else {
+        // Seated calmly facing the café table (+Z) with relaxed breathing & happy sipping bob
+        const sipWave = Math.sin(this.elapsed * 2.2 + v.uid);
+        rig.group.position.set(posXZ.x, baseY, posXZ.z);
+        rig.bodyPivot.rotation.y = lerpAngle(rig.bodyPivot.rotation.y, 0, Math.min(1, dt * 8));
+        rig.bodyPivot.rotation.z += (sipWave * 0.032 - rig.bodyPivot.rotation.z) * smooth;
+        rig.bodyPivot.rotation.x += (0 - rig.bodyPivot.rotation.x) * smooth;
+        rig.bodyPivot.scale.set(
+          (1 - sipWave * 0.012) * (1 + sq * 0.22),
+          (1 + sipWave * 0.018) * (1 - sq * 0.16),
+          (1 - sipWave * 0.012) * (1 + sq * 0.22),
+        );
       }
 
-      const sq = Math.sin(v.squash * Math.PI);
-      rig.bodyPivot.scale.set(1 + sq * 0.22, 1 - sq * 0.16, 1 + sq * 0.22);
       rig.cupMesh.visible = v.state === 'drinking';
     }
 
@@ -1707,6 +1862,7 @@ export class Scene3DRenderer {
       if (!activeUids.has(uid)) {
         this.scene.remove(rig.group);
         this.visitorRigs.delete(uid);
+        this.visitorPrevPos.delete(uid);
       }
     }
   }

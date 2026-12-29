@@ -1,10 +1,18 @@
 import * as THREE from 'three';
 import { FORAGE_DEFS } from '../data/valleyGameplay.ts';
 import type { ForageKind } from '../types.ts';
+import { swapWithHighPolyGLB } from './glbLoader.ts';
 
 function matte(color: THREE.ColorRepresentation, roughness = 0.82): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.05 });
 }
+
+const FORAGE_GLB_SPECS: Record<ForageKind, { file: string; targetHeight: number }> = {
+  truffle: { file: 'mushroom_hd.glb', targetHeight: 0.86 },
+  blueberry: { file: 'blueberry_hd.glb', targetHeight: 0.82 },
+  honeycomb: { file: 'honeycomb_hd.glb', targetHeight: 0.78 },
+  pinecone: { file: 'pinecone_hd.glb', targetHeight: 0.82 },
+};
 
 export interface ForageSpotRuntime {
   id: number;
@@ -124,6 +132,17 @@ function buildForageVisual(kind: ForageKind): THREE.Group {
       c.receiveShadow = true;
     }
   });
+
+  // v9.1 Upgrade wild forageables to full-PBR sculpted CC0 3D models!
+  const spec = FORAGE_GLB_SPECS[kind];
+  swapWithHighPolyGLB(g, [...g.children], spec.file, {
+    targetHeight: spec.targetHeight,
+    groundAtZero: true,
+    centerXZ: true,
+    castShadow: true,
+    receiveShadow: true,
+  });
+
   return g;
 }
 

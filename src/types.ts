@@ -136,6 +136,8 @@ export interface GameSettings {
   rainAudioEnabled: boolean;
   lockedPhase: TimePhase | 'auto';
   lockedWeather: WeatherType | 'auto';
+  lookSensitivity: number;
+  invertLookY: boolean;
 }
 
 export type ForageKind = 'truffle' | 'blueberry' | 'honeycomb' | 'pinecone';

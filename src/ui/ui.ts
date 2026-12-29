@@ -302,6 +302,11 @@ export class UIController {
         if (!ok) {
           this.engine.pushToast('❌', '存档码格式无效', '请检查是否复制完整');
         }
+      } else if (action === 'set-sensitivity') {
+        const val = Number(actionEl.dataset.val);
+        if (!Number.isNaN(val)) this.engine.setLookSensitivity(val);
+      } else if (action === 'toggle-invert-y') {
+        this.engine.toggleInvertLookY();
       } else if (action === 'reset-save') {
         if (!this.confirmResetArmed) {
           this.confirmResetArmed = true;
@@ -310,6 +315,18 @@ export class UIController {
           this.confirmResetArmed = false;
           this.engine.resetGame();
           this.renderActivePanel(true);
+        }
+      }
+    });
+
+    this.panelBody.addEventListener('input', (e) => {
+      const target = e.target as HTMLInputElement | null;
+      if (target && target.id === 'sens-slider') {
+        const v = Number(target.value);
+        if (!Number.isNaN(v)) {
+          this.engine.setLookSensitivity(v);
+          const readout = document.getElementById('sens-slider-val');
+          if (readout) readout.textContent = `${v.toFixed(2)}×`;
         }
       }
     });
@@ -437,10 +454,14 @@ export class UIController {
       questSig,
       catSig,
       invSig,
+      s.settings.lookSensitivity.toFixed(2),
+      s.settings.invertLookY,
       JSON.stringify(s.catCustomNames),
     ].join('|');
 
-    if (!force && fp === this.lastPanelFingerprint) return;
+    if (!force && (fp === this.lastPanelFingerprint || document.activeElement?.id === 'sens-slider')) {
+      return;
+    }
     this.lastPanelFingerprint = fp;
 
     if (this.activeTab === 'tree') {
@@ -968,6 +989,33 @@ export class UIController {
           <strong>${this.engine.state.totalTargetsHit} 次</strong>
         </div>
       </div>
+
+      <section class="save-box">
+        <h3>🎯 镜头与瞄准灵敏度</h3>
+        <p>同时作用于第一人称视角拖拽、4× 狙击倍镜微调与第三人称旋转速度（已开启平滑阻尼防抖）。</p>
+        <div class="sens-slider-row">
+          <span class="sens-end-label">柔和</span>
+          <input
+            id="sens-slider"
+            type="range"
+            class="sens-slider"
+            min="0.3"
+            max="2.0"
+            step="0.05"
+            value="${this.engine.state.settings.lookSensitivity.toFixed(2)}"
+            aria-label="视角灵敏度"
+          />
+          <strong id="sens-slider-val" class="sens-readout">${this.engine.state.settings.lookSensitivity.toFixed(2)}×</strong>
+        </div>
+        <div class="btn-row" style="margin-top:8px;">
+          <button type="button" class="secondary-btn ${Math.abs(this.engine.state.settings.lookSensitivity - 0.6) < 0.04 ? 'is-active' : ''}" data-action="set-sensitivity" data-val="0.6">柔和 0.6×</button>
+          <button type="button" class="secondary-btn ${Math.abs(this.engine.state.settings.lookSensitivity - 1.0) < 0.04 ? 'is-active' : ''}" data-action="set-sensitivity" data-val="1.0">标准 1.0×</button>
+          <button type="button" class="secondary-btn ${Math.abs(this.engine.state.settings.lookSensitivity - 1.5) < 0.04 ? 'is-active' : ''}" data-action="set-sensitivity" data-val="1.5">敏捷 1.5×</button>
+          <button type="button" class="secondary-btn ${this.engine.state.settings.invertLookY ? 'is-active' : ''}" data-action="toggle-invert-y">
+            ${this.engine.state.settings.invertLookY ? '↕️ 垂直反转：开' : '↕️ 垂直反转：关'}
+          </button>
+        </div>
+      </section>
 
       <section class="save-box">
         <h3>💾 本地自动存档</h3>

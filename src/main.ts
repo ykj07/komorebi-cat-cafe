@@ -38,6 +38,10 @@ function bootstrap(): void {
   const joyBase = document.getElementById('virtual-joystick');
   const joyKnob = document.getElementById('joystick-knob');
   const hotbarDock = document.getElementById('hotbar-dock');
+  const fpvSensBar = document.getElementById('fpv-sens-bar');
+  const fpvSensVal = document.getElementById('fpv-sens-val');
+  const sensDownBtn = document.getElementById('btn-sens-down') as HTMLButtonElement | null;
+  const sensUpBtn = document.getElementById('btn-sens-up') as HTMLButtonElement | null;
   const weaponActionRow = document.getElementById('weapon-action-row');
   const scopeToggleBtn = document.getElementById('btn-scope-toggle') as HTMLButtonElement | null;
   const fireWeaponBtn = document.getElementById('btn-fire-weapon') as HTMLButtonElement | null;
@@ -51,6 +55,14 @@ function bootstrap(): void {
   });
 
   let hitmarkerTimer = 0;
+
+  const syncSensitivityUI = () => {
+    const sens = engine.state.settings.lookSensitivity;
+    const inv = engine.state.settings.invertLookY;
+    if (fpvSensVal) fpvSensVal.textContent = `${sens.toFixed(2)}×`;
+    scene3d?.setLookSensitivity(sens);
+    scene3d?.setInvertLookY(inv);
+  };
 
   const handlePromptChange = (prompt: NearbyPrompt | null) => {
     if (!nearbyBtn || !nearbyLabel) return;
@@ -103,10 +115,13 @@ function bootstrap(): void {
     if (hotbarDock) {
       hotbarDock.classList.toggle('is-fpv-focus', isFpv);
     }
+    if (fpvSensBar) {
+      fpvSensBar.hidden = !isFpv;
+    }
     if (hintBar) {
       hintBar.innerHTML = isFpv
-        ? '<span>👁️ 第一视角</span><span>🔢 1-5 切枪/钓竿</span><span>🖱️ 拖拽瞄准 · 左键开火 · 右键/F 狙击开镜</span><span>⌨️ V / ESC 退出</span>'
-        : '<span>🕹️ 摇杆 / WASD 走位</span><span>🔢 1-5 物品栏 · 🎯 狙击枪 F 开镜</span><span>🌊 荷塘淡水 / 海岸咸水双钓场</span><span>📖 右上角升级树</span>';
+        ? '<span>👁️ 第一视角</span><span>🔢 1-5 切枪/钓竿</span><span>🖱️ 平滑拖拽瞄准 · 左键开火 · 右键/F 狙击开镜</span><span>🎯 下方可随时调灵敏度 · V/ESC 退出</span>'
+        : '<span>🕹️ 摇杆 / WASD 走位</span><span>🔢 1-5 物品栏 · 🎯 狙击枪 F 开镜</span><span>🌊 荷塘淡水 / 海岸咸水双钓场</span><span>📖 右上角手账含灵敏度设置</span>';
     }
   };
 
@@ -125,6 +140,21 @@ function bootstrap(): void {
     );
     renderer = r3d;
     scene3d = r3d;
+    syncSensitivityUI();
+    engine.subscribe(syncSensitivityUI);
+
+    if (sensDownBtn) {
+      sensDownBtn.addEventListener('click', () => {
+        sensDownBtn.blur();
+        engine.setLookSensitivity(engine.state.settings.lookSensitivity - 0.15);
+      });
+    }
+    if (sensUpBtn) {
+      sensUpBtn.addEventListener('click', () => {
+        sensUpBtn.blur();
+        engine.setLookSensitivity(engine.state.settings.lookSensitivity + 0.15);
+      });
+    }
 
     if (camBtn && camLabel) {
       camLabel.textContent = r3d.getCameraPresetLabel();

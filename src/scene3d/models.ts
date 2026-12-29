@@ -3,7 +3,7 @@ import { getCatById } from '../data/cats.ts';
 import { PLOT_POSITIONS, SEAT_POSITIONS } from '../engine/game.ts';
 import type { CatAccessoryId, CropType, SpecialGuestId, VisitorSpecies } from '../types.ts';
 import { simTo3D } from './coords.ts';
-import { swapWithHighPolyGLB } from './glbLoader.ts';
+import { findClip, swapWithHighPolyGLB } from './glbLoader.ts';
 import {
   createChalkboardTexture,
   createGrassTexture,
@@ -44,6 +44,8 @@ export interface PlayerAvatarRig {
   rightArm: THREE.Group;
   headGroup: THREE.Group;
   walkTargetRing: THREE.Mesh;
+  hasSkeletalRig: boolean;
+  updateLocomotion: (mode: 'idle' | 'walk' | 'run', speedRatio: number, dt: number) => void;
 }
 
 export function buildPlayerAvatar(): PlayerAvatarRig {
@@ -217,12 +219,12 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
   bodyPivot.add(headGroup);
 
   enableShadows(group, true, true);
-  // Swap procedural avatar with 19,818-triangle full-PBR 3D character!
-  swapWithHighPolyGLB(bodyPivot, [...bodyPivot.children], 'player_avatar.glb', {
-    targetHeight: 1.92,
-    groundAtZero: true,
-    centerXZ: true,
-  });
+
+  let mixer: THREE.AnimationMixer | null = null;
+  let idleAction: THREE.AnimationAction | null = null;
+  let walkAction: THREE.AnimationAction | null = null;
+  let runAction: THREE.AnimationAction | null = null;
+  let currentMode: 'idle' | 'walk' | 'run' = 'idle';
 
   // Soft glowing click-to-walk destination ring (added to scene separately by renderer3d)
   const walkTargetRing = new THREE.Mesh(
@@ -238,7 +240,7 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
   walkTargetRing.position.y = 0.12;
   walkTargetRing.visible = false;
 
-  return {
+  const rig: PlayerAvatarRig = {
     group,
     bodyPivot,
     leftLeg,
@@ -247,7 +249,62 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
     rightArm,
     headGroup,
     walkTargetRing,
+    hasSkeletalRig: false,
+    updateLocomotion(mode, speedRatio, dt) {
+      if (!mixer) return;
+      if (mode !== currentMode) {
+        currentMode = mode;
+        const map = {
+          idle: idleAction,
+          walk: walkAction ?? idleAction,
+          run: runAction ?? walkAction ?? idleAction,
+        };
+        const nextAct = map[mode];
+        if (nextAct) {
+          for (const act of [idleAction, walkAction, runAction]) {
+            if (act && act !== nextAct) act.fadeOut(0.18);
+          }
+          nextAct.reset().fadeIn(0.18).play();
+        }
+      }
+      if (mode === 'walk' && walkAction) {
+        walkAction.timeScale = Math.max(0.7, Math.min(1.65, speedRatio * 1.18));
+      } else if (mode === 'run' && runAction) {
+        runAction.timeScale = Math.max(0.85, Math.min(1.55, speedRatio * 1.05));
+      } else if (mode === 'idle' && idleAction) {
+        idleAction.timeScale = 1.0;
+      }
+      mixer.update(dt);
+    },
   };
+
+  // v9.1 Swap procedural avatar with MIT skeletal-animated 3D character (Idle / Walk / Run)!
+  swapWithHighPolyGLB(
+    bodyPivot,
+    [...bodyPivot.children],
+    'player_rigged.glb',
+    {
+      targetHeight: 1.92,
+      groundAtZero: true,
+      centerXZ: true,
+    },
+    (inst) => {
+      if (inst.mixer) {
+        mixer = inst.mixer;
+        const idleClip = findClip(inst.clips, 'Idle');
+        const walkClip = findClip(inst.clips, 'Walk');
+        const runClip = findClip(inst.clips, 'Run');
+        if (idleClip) idleAction = inst.mixer.clipAction(idleClip);
+        if (walkClip) walkAction = inst.mixer.clipAction(walkClip);
+        if (runClip) runAction = inst.mixer.clipAction(runClip);
+        const starter = idleAction ?? walkAction;
+        if (starter) starter.play();
+        rig.hasSkeletalRig = true;
+      }
+    },
+  );
+
+  return rig;
 }
 
 export interface CafeCabinRig {

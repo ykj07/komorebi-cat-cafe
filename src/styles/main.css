@@ -1871,6 +1871,95 @@ button {
   color: var(--ink-secondary);
 }
 
+/* === v9.1 Camera & Aim Sensitivity Controls === */
+.sens-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.sens-end-label {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.sens-slider {
+  flex: 1;
+  accent-color: var(--accent-terracotta);
+  cursor: pointer;
+  height: 6px;
+}
+
+.sens-readout {
+  min-width: 44px;
+  text-align: right;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-terracotta);
+}
+
+.secondary-btn.is-active {
+  background: var(--accent-terracotta);
+  color: #fffaf2;
+  border-color: var(--accent-terracotta);
+}
+
+.fpv-sens-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  margin-bottom: 6px;
+  border-radius: 999px;
+  background: rgba(34, 24, 18, 0.72);
+  border: 1px solid rgba(255, 240, 214, 0.28);
+  backdrop-filter: blur(8px);
+  color: #fff5e6;
+  font-size: 0.74rem;
+  box-shadow: 0 4px 14px rgba(24, 16, 10, 0.28);
+}
+
+.fpv-sens-bar[hidden] {
+  display: none;
+}
+
+.fpv-sens-label {
+  opacity: 0.9;
+}
+
+.fpv-sens-val {
+  min-width: 38px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: #ffd98a;
+}
+
+.fpv-sens-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 236, 200, 0.35);
+  background: rgba(255, 248, 235, 0.14);
+  color: #fff9ef;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.fpv-sens-btn:hover {
+  background: rgba(235, 168, 96, 0.45);
+}
+
+.fpv-sens-btn:active {
+  transform: scale(0.92);
+}
+
 /* === Responsive Layout === */
 @media (max-width: 960px) {
   .hud-bar {
