@@ -157,7 +157,20 @@ export class AudioEngine {
   }
 
   public playJump(): void {
+    if (!this.sfxEnabled) return;
     this.playTone(240, 0.11, 'sine', 0.055, 0, 440);
+  }
+
+  public playFootstep(sprinting = false): void {
+    if (!this.sfxEnabled) return;
+    const base = sprinting ? 145 : 118;
+    const jitter = (Math.random() - 0.5) * 24;
+    this.playTone(base + jitter, 0.045, 'triangle', sprinting ? 0.028 : 0.02, 0, 72);
+  }
+
+  public playLand(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(135, 0.08, 'sine', 0.045, 0, 62);
   }
 
   public playCoin(): void {

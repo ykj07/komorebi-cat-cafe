@@ -698,6 +698,23 @@ export function buildWorldExpansion(): WorldExpansionRig {
     waterGroup.add(lGroup);
   });
 
+  // v10.2 Scenic wooden park benches overlooking the lotus pond & southern meadow
+  const benchSpots: Array<[number, number, number]> = [
+    [12.6, 8.2, Math.PI * 0.52],
+    [-4.2, 22.8, 0.15],
+  ];
+  benchSpots.forEach(([bx, bz, rotY]) => {
+    const bGroup = new THREE.Group();
+    bGroup.position.set(bx, 0, bz);
+    swapWithHighPolyGLB(bGroup, [], 'garden_bench_hd.glb', {
+      targetMaxDim: 2.35,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY,
+    });
+    waterGroup.add(bGroup);
+  });
+
   const reedSpots: Array<[number, number]> = [
     [16.2, -25.2],
     [21.6, -24.0],

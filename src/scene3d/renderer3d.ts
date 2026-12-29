@@ -218,6 +218,11 @@ export class Scene3DRenderer {
   private playerVelY = 0;
   private isPlayerGrounded = true;
   private coyoteTimer = 0;
+  private playerEmote: 'wave' | 'cheer' | null = null;
+  private playerEmoteTimer = 0;
+  private lastStepIndex = 0;
+  private shootCombo = 0;
+  private shootComboTimer = 0;
   private hasPlayerMoved = false;
   private walkDestination: THREE.Vector3 | null = null;
   private keysPressed = new Set<string>();
@@ -727,19 +732,31 @@ export class Scene3DRenderer {
       if (data.targetId !== undefined) {
         const entry = this.shootingRange.markTargetHit(data.targetId);
         if (entry) {
+          this.shootCombo = Math.min(8, this.shootCombo + 1);
+          this.shootComboTimer = 6.0;
           const res = this.engine.recordTargetHit(
             Boolean(data.isBullseye),
             distMeters,
             entry.label,
             kind,
           );
-          this.onHitMarker?.(Boolean(data.isBullseye), res.coins, distMeters);
+          const comboBonus = this.shootCombo > 1 ? Math.round(res.coins * (this.shootCombo - 1) * 0.2) : 0;
+          if (comboBonus > 0) {
+            this.engine.state.coins += comboBonus;
+          }
+          this.onHitMarker?.(
+            Boolean(data.isBullseye) || this.shootCombo >= 3,
+            res.coins + comboBonus,
+            distMeters,
+          );
         }
       }
       return true;
     }
 
-    // Missed range targets: draw crisp tracer beam out into the valley/sky
+    // Missed range targets: reset combo & draw crisp tracer beam out into the valley/sky
+    this.shootCombo = 0;
+    this.shootComboTimer = 0;
     const endPoint = this.raycaster.ray.origin
       .clone()
       .add(this.raycaster.ray.direction.clone().multiplyScalar(85));
@@ -778,6 +795,43 @@ export class Scene3DRenderer {
       5,
     );
     return true;
+  }
+
+  public triggerEmote(kind: 'wave' | 'cheer'): void {
+    this.playerEmote = kind;
+    this.playerEmoteTimer = kind === 'wave' ? 2.8 : 2.6;
+    this.engine.audio.unlock();
+    if (kind === 'wave') {
+      let nearbyCats = 0;
+      for (const [id, pos] of this.catVisualPos.entries()) {
+        if (Math.hypot(pos.x - this.playerPos.x, pos.z - this.playerPos.z) < 7.0) {
+          nearbyCats++;
+          const rig = this.catRigs.get(id);
+          if (rig) {
+            this.spawn3DBurst(
+              new THREE.Vector3(pos.x, rig.group.position.y + 1.0, pos.z),
+              0xff8fb1,
+              6,
+            );
+          }
+        }
+      }
+      const gained = this.engine.grantEmoteBonus(nearbyCats);
+      if (nearbyCats > 0) this.engine.audio.playPurr();
+      else this.engine.audio.playSparkle();
+      this.spawn3DBurst(
+        new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.7, this.playerPos.z),
+        gained > 0 ? 0xff8fb1 : 0xffe484,
+        8,
+      );
+    } else {
+      this.engine.audio.playSparkle();
+      this.spawn3DBurst(
+        new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.85, this.playerPos.z),
+        0xffe066,
+        12,
+      );
+    }
   }
 
   private requestFpvPointerLock(): void {
@@ -988,6 +1042,12 @@ export class Scene3DRenderer {
             this.onStartFishing?.(nearOcean ? 'saltwater' : 'freshwater');
           }
         }
+      } else if (!this.fishingVisual.active && (e.code === 'KeyG' || lowerKey === 'g')) {
+        e.preventDefault();
+        this.triggerEmote('wave');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyH' || lowerKey === 'h')) {
+        e.preventDefault();
+        this.triggerEmote('cheer');
       } else if (e.code === 'KeyV' || lowerKey === 'v') {
         e.preventDefault();
         this.engine.audio.unlock();
@@ -1533,17 +1593,40 @@ export class Scene3DRenderer {
         this.playerBank += (0 - this.playerBank) * Math.min(1, dt * 10);
       }
       this.playerWalkPhase += dt * (isSprinting ? 13.5 : 8.2 + Math.min(1, actualSpeed / walkSpeed) * 3.8);
+      if (this.isPlayerGrounded) {
+        const stepIdx = Math.floor(this.playerWalkPhase / Math.PI);
+        if (stepIdx !== this.lastStepIndex) {
+          this.lastStepIndex = stepIdx;
+          this.engine.audio.playFootstep(isSprinting);
+        }
+      }
+      if (this.playerEmote) {
+        this.playerEmote = null;
+        this.playerEmoteTimer = 0;
+      }
     } else {
       this.playerWalkPhase = 0;
+      this.lastStepIndex = 0;
       this.playerBank += (0 - this.playerBank) * Math.min(1, dt * 10);
+    }
+
+    if (this.shootComboTimer > 0) {
+      this.shootComboTimer -= dt;
+      if (this.shootComboTimer <= 0) this.shootCombo = 0;
+    }
+
+    if (this.playerEmoteTimer > 0) {
+      this.playerEmoteTimer -= dt;
+      if (this.playerEmoteTimer <= 0) this.playerEmote = null;
     }
 
     if (this.playerHop > 0) {
       this.playerHop = Math.max(0, this.playerHop - dt * 3.8);
     }
 
-    // Vertical jump arc & gravity physics (with 0.12s coyote time)
+    // Vertical jump arc & gravity physics (with 0.12s coyote time + landing dust & SFX)
     const GRAVITY = 21.5;
+    const wasAirborne = !this.isPlayerGrounded;
     if (!this.isPlayerGrounded || this.playerJumpY > 0 || this.playerVelY > 0) {
       this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
       this.playerVelY -= GRAVITY * dt;
@@ -1552,20 +1635,28 @@ export class Scene3DRenderer {
         this.playerJumpY = 0;
         this.playerVelY = 0;
         this.isPlayerGrounded = true;
+        if (wasAirborne) {
+          this.engine.audio.playLand();
+          this.spawn3DBurst(
+            new THREE.Vector3(this.playerPos.x, this.playerPos.y + 0.12, this.playerPos.z),
+            0xe8dfc8,
+            4,
+          );
+        }
       }
     } else {
       this.coyoteTimer = 0.12;
     }
 
-    // Drive real skeletal Idle / Walk / Run / Jump crossfades matched directly to actual ground speed!
-    const mode: 'idle' | 'walk' | 'run' | 'jump' =
+    // Drive real skeletal Idle / Walk / Run / Jump / Wave / Cheer crossfades matched to speed!
+    const mode: 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'cheer' =
       !this.isPlayerGrounded && this.playerJumpY > 0.06
         ? 'jump'
-        : !isMoving
-          ? 'idle'
-          : actualSpeed > walkSpeed * 1.22
+        : isMoving
+          ? actualSpeed > walkSpeed * 1.22
             ? 'run'
-            : 'walk';
+            : 'walk'
+          : this.playerEmote ?? 'idle';
     const speedRatio = mode === 'run' ? actualSpeed / runSpeed : actualSpeed / walkSpeed;
     this.playerRig.updateLocomotion(mode, speedRatio, dt);
 

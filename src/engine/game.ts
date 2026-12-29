@@ -241,6 +241,18 @@ export class GameEngine {
     return this.state.weather;
   }
 
+  private lastEmoteRewardAt = 0;
+
+  public grantEmoteBonus(catsNearby: number): number {
+    const now = performance.now();
+    if (now - this.lastEmoteRewardAt < 3200) return 0;
+    this.lastEmoteRewardAt = now;
+    const gain = Math.max(1, 1 + Math.min(4, catsNearby));
+    this.state.hearts += gain;
+    this.notify();
+    return gain;
+  }
+
   public getGlobalMultiplier(): number {
     let mult = this.getCatBonusMultiplier();
     if (this.hasUpgrade('decor_lanterns')) mult *= 1.3;

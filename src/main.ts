@@ -33,6 +33,7 @@ function bootstrap(): void {
   const sprintBtn = document.getElementById('btn-sprint-toggle') as HTMLButtonElement | null;
   const sprintLabel = document.getElementById('sprint-label');
   const jumpBtn = document.getElementById('btn-jump') as HTMLButtonElement | null;
+  const waveBtn = document.getElementById('btn-wave') as HTMLButtonElement | null;
   const nearbyBtn = document.getElementById('btn-nearby-action') as HTMLButtonElement | null;
   const nearbyLabel = document.getElementById('nearby-action-label');
   const hintBar = document.getElementById('stage-hint-bar');
@@ -187,6 +188,12 @@ function bootstrap(): void {
       jumpBtn.addEventListener('click', () => {
         jumpBtn.blur();
         r3d.triggerJump();
+      });
+    }
+    if (waveBtn) {
+      waveBtn.addEventListener('click', () => {
+        waveBtn.blur();
+        r3d.triggerEmote('wave');
       });
     }
     if (nearbyBtn) {

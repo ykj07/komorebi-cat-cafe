@@ -46,7 +46,11 @@ export interface PlayerAvatarRig {
   headGroup: THREE.Group;
   walkTargetRing: THREE.Mesh;
   hasSkeletalRig: boolean;
-  updateLocomotion: (mode: 'idle' | 'walk' | 'run' | 'jump', speedRatio: number, dt: number) => void;
+  updateLocomotion: (
+    mode: 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'cheer',
+    speedRatio: number,
+    dt: number,
+  ) => void;
 }
 
 export function buildPlayerAvatar(): PlayerAvatarRig {
@@ -226,7 +230,9 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
   let walkAction: THREE.AnimationAction | null = null;
   let runAction: THREE.AnimationAction | null = null;
   let jumpAction: THREE.AnimationAction | null = null;
-  let currentMode: 'idle' | 'walk' | 'run' | 'jump' = 'idle';
+  let waveAction: THREE.AnimationAction | null = null;
+  let cheerAction: THREE.AnimationAction | null = null;
+  let currentMode: 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'cheer' = 'idle';
 
   // Soft glowing click-to-walk destination ring (added to scene separately by renderer3d)
   const walkTargetRing = new THREE.Mesh(
@@ -261,11 +267,13 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
           walk: walkAction ?? idleAction,
           run: runAction ?? walkAction ?? idleAction,
           jump: jumpAction ?? runAction ?? idleAction,
+          wave: waveAction ?? idleAction,
+          cheer: cheerAction ?? idleAction,
         };
         const nextAct = map[mode];
         const fade = mode === 'jump' ? 0.1 : 0.18;
         if (nextAct) {
-          for (const act of [idleAction, walkAction, runAction, jumpAction]) {
+          for (const act of [idleAction, walkAction, runAction, jumpAction, waveAction, cheerAction]) {
             if (act && act !== nextAct) act.fadeOut(fade);
           }
           nextAct.reset().fadeIn(fade).play();
@@ -277,6 +285,10 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
         runAction.timeScale = Math.max(0.85, Math.min(1.55, speedRatio * 1.05));
       } else if (mode === 'jump' && jumpAction) {
         jumpAction.timeScale = 1.45;
+      } else if (mode === 'wave' && waveAction) {
+        waveAction.timeScale = 1.25;
+      } else if (mode === 'cheer' && cheerAction) {
+        cheerAction.timeScale = 1.1;
       } else if (mode === 'idle' && idleAction) {
         idleAction.timeScale = 1.0;
       }
@@ -284,7 +296,7 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
     },
   };
 
-  // v10.0 Swap procedural avatar with CC0 skeletal-animated anime protagonist (idle-a / walk / jog / jump-2)!
+  // v10.2 Swap procedural avatar with CC0 skeletal-animated anime protagonist (idle / walk / jog / jump / greeting / cheer)!
   swapWithHighPolyGLB(
     bodyPivot,
     [...bodyPivot.children],
@@ -301,6 +313,8 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
         const walkClip = findClip(inst.clips, 'walk');
         const runClip = findClip(inst.clips, 'jog') ?? findClip(inst.clips, 'run');
         const jumpClip = findClip(inst.clips, 'jump');
+        const waveClip = findClip(inst.clips, 'greeting') ?? findClip(inst.clips, 'wave');
+        const cheerClip = findClip(inst.clips, 'cheer');
         if (idleClip) idleAction = inst.mixer.clipAction(idleClip);
         if (walkClip) walkAction = inst.mixer.clipAction(walkClip);
         if (runClip) runAction = inst.mixer.clipAction(runClip);
@@ -308,6 +322,15 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
           jumpAction = inst.mixer.clipAction(jumpClip);
           jumpAction.setLoop(THREE.LoopOnce, 1);
           jumpAction.clampWhenFinished = true;
+        }
+        if (waveClip) {
+          waveAction = inst.mixer.clipAction(waveClip);
+          waveAction.setLoop(THREE.LoopOnce, 1);
+          waveAction.clampWhenFinished = true;
+        }
+        if (cheerClip) {
+          cheerAction = inst.mixer.clipAction(cheerClip);
+          cheerAction.setLoop(THREE.LoopRepeat, Infinity);
         }
         const starter = idleAction ?? walkAction;
         if (starter) starter.play();
@@ -674,21 +697,30 @@ export function buildCafeCabin(): CafeCabinRig {
         group.add(fl);
       }
     }
-    // Cozy Potted Olive/Citrus Tree flanking porch ends
+    // Cozy Potted Lemon/Citrus Tree flanking porch ends (v10.2 HD PBR potted_lemon_hd.glb)
+    const lemonSlot = new THREE.Group();
+    lemonSlot.position.set(side * 5.55, 0.34, 2.48);
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.26, 0.48, 10), matte('#c76e4a', 0.85));
-    pot.position.set(side * 5.55, 0.58, 2.48);
-    group.add(pot);
+    pot.position.y = 0.24;
+    lemonSlot.add(pot);
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.72, 7), beamMat);
-    stem.position.set(side * 5.55, 1.05, 2.48);
-    group.add(stem);
+    stem.position.y = 0.71;
+    lemonSlot.add(stem);
     const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.46, 1), matte('#5d9a57', 0.86));
-    bush.position.set(side * 5.55, 1.52, 2.48);
-    group.add(bush);
+    bush.position.y = 1.18;
+    lemonSlot.add(bush);
     for (let o = 0; o < 3; o++) {
       const citrus = new THREE.Mesh(new THREE.SphereGeometry(0.08, 7, 7), matte('#f5a638', 0.55));
-      citrus.position.set(side * 5.55 + (o - 1) * 0.22, 1.48 + (o % 2) * 0.18, 2.86);
-      group.add(citrus);
+      citrus.position.set((o - 1) * 0.22, 1.14 + (o % 2) * 0.18, 0.38);
+      lemonSlot.add(citrus);
     }
+    swapWithHighPolyGLB(lemonSlot, [...lemonSlot.children], 'potted_lemon_hd.glb', {
+      targetHeight: 1.95,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: side > 0 ? 0.6 : -0.6,
+    });
+    group.add(lemonSlot);
   }
 
   // Interactive Serving Counter with plank texture & stacked ceramic mugs!
@@ -1570,12 +1602,20 @@ export function buildEnvironmentAndPatio(): {
       tableSub.add(fl);
     }
 
+    const cupSlot = new THREE.Group();
+    cupSlot.position.set(0.32, 0.89, 0.22);
     const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.03, 12), clothMat);
-    saucer.position.set(0.32, 0.91, 0.22);
-    tableSub.add(saucer);
+    saucer.position.y = 0.02;
+    cupSlot.add(saucer);
     const teacup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.12, 10), clothMat);
-    teacup.position.set(0.32, 0.98, 0.22);
-    tableSub.add(teacup);
+    teacup.position.y = 0.09;
+    cupSlot.add(teacup);
+    swapWithHighPolyGLB(cupSlot, [saucer, teacup], 'teacup_hd.glb', {
+      targetMaxDim: 0.34,
+      groundAtZero: true,
+      centerXZ: true,
+    });
+    tableSub.add(cupSlot);
 
     tGroup.add(tableSub);
     enableShadows(tGroup, true, true);
