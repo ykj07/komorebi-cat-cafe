@@ -502,6 +502,33 @@ export function buildOceanCoast(): OceanCoastRig {
       });
   }
 
+  // 7. v13.0 《渔力全开》 Golden Boiling Fish-School Rings & Leaping Ocean Fish Arcs!
+  const fishSchoolRings: Array<{ mesh: THREE.Mesh; phase: number }> = [];
+  const schoolCoords: Array<[number, number]> = [
+    [-1.5, 47.6],
+    [5.8, 45.2],
+    [-9.5, 44.5],
+  ];
+  for (let s = 0; s < schoolCoords.length; s++) {
+    const [sx, sz] = schoolCoords[s];
+    for (let k = 0; k < 2; k++) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.95, 1.32, 24),
+        new THREE.MeshBasicMaterial({
+          color: k === 0 ? '#ffe169' : '#aef6ff',
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+        }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(sx, 0.14 + k * 0.01, sz);
+      group.add(ring);
+      fishSchoolRings.push({ mesh: ring, phase: s * 1.4 + k * Math.PI });
+    }
+  }
+
   return {
     group,
     hitBoxes,
@@ -534,16 +561,27 @@ export function buildOceanCoast(): OceanCoastRig {
       sailboatWrap.rotation.z = Math.sin(elapsed * 1.15) * 0.048;
       sailboatWrap.rotation.x = Math.cos(elapsed * 0.95) * 0.032;
 
-      // 5. Swim animated CC0 Ocean Clownfish around the pier
+      // 5. Swim & periodically LEAP animated CC0 Ocean Clownfish around the pier!
       for (const f of oceanFishSwimmers) {
         const t = elapsed * f.speed + f.phase;
         const nx = f.cx + Math.cos(t) * f.rx;
         const nz = f.cz + Math.sin(t) * f.rz;
         const dx = -Math.sin(t) * f.rx * f.speed;
         const dz = Math.cos(t) * f.rz * f.speed;
-        f.group.position.set(nx, 0.02 + Math.sin(elapsed * 2.4 + f.phase) * 0.05, nz);
+        const leapCycle = (elapsed * 0.52 + f.phase) % 3.4;
+        const leapY = leapCycle < 0.85 ? Math.sin((leapCycle / 0.85) * Math.PI) * 1.35 : 0;
+        f.group.position.set(nx, 0.02 + Math.sin(elapsed * 2.4 + f.phase) * 0.05 + leapY, nz);
         f.group.rotation.y = Math.atan2(dx, dz);
+        f.group.rotation.x = leapCycle < 0.85 ? -Math.cos((leapCycle / 0.85) * Math.PI) * 0.55 : 0;
         f.mixer?.update(dt);
+      }
+
+      // 6. Pulse golden boiling fish-school rings
+      for (const r of fishSchoolRings) {
+        const cyc = (elapsed * 0.85 + r.phase) % 1;
+        const s = 0.55 + cyc * 1.25;
+        r.mesh.scale.setScalar(s);
+        (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - cyc) * 0.65;
       }
     },
   };

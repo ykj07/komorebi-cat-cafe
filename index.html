@@ -201,6 +201,10 @@
             <strong>🎣 荷塘垂钓小栈</strong>
             <button id="btn-fishing-close" type="button" class="drawer-close-btn" aria-label="收起鱼竿">✕</button>
           </div>
+          <div id="fishing-frenzy-bar" class="fishing-frenzy-bar">
+            <span id="fishing-power-val">⚡ 渔力 50</span>
+            <span id="fishing-streak-val">🔥 连竿 0</span>
+          </div>
           <p id="fishing-status" class="fishing-status">准备抛竿…</p>
           <div id="fishing-track-wrap" class="fishing-track-wrap" hidden>
             <div class="fishing-track">
@@ -209,7 +213,10 @@
               <div id="fishing-cursor" class="fishing-cursor">🐟</div>
             </div>
           </div>
-          <button id="btn-fishing-action" type="button" class="primary-btn full-width">抛竿</button>
+          <div class="fishing-btn-row">
+            <button id="btn-fishing-action" type="button" class="primary-btn full-width">抛竿</button>
+            <button id="btn-fishing-sell" type="button" class="secondary-btn" title="立即售出背包中全部鲜鱼换金币">🪙 卖鱼</button>
+          </div>
         </div>
 
         <div id="sniper-scope-overlay" class="sniper-scope-overlay" hidden aria-hidden="true">

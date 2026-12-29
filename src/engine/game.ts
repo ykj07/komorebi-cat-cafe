@@ -806,18 +806,42 @@ export class GameEngine {
     return { coins, hearts };
   }
 
+  public fishingFrenzyRemaining = 0;
+
+  public getFishingPower(): number {
+    const proRod = this.getEquipmentLevel('pro_rod');
+    const bait = this.getEquipmentLevel('golden_bait');
+    const sonar = this.getEquipmentLevel('sonar_radar');
+    const uniqueFish = Object.keys(this.state.fishCaught).length;
+    let power = 50 + proRod * 35 + bait * 28 + sonar * 32 + uniqueFish * 8;
+    if (this.hasUpgrade('angler_bamboo_rod')) power += 25;
+    if (this.hasUpgrade('angler_ocean_rod')) power += 40;
+    if (this.hasUpgrade('angler_legend_lure')) power += 60;
+    if (this.fishingFrenzyRemaining > 0) power = Math.round(power * 1.5);
+    return power;
+  }
+
+  public resetFishingStreak(): void {
+    this.state.fishingStreak = 0;
+  }
+
   public getFishPriceMultiplier(water: 'freshwater' | 'saltwater'): number {
     let mult = 1;
     if (this.hasUpgrade('angler_bamboo_rod')) mult *= 1.45;
     if (water === 'saltwater' && this.hasUpgrade('angler_ocean_rod')) mult *= 1.6;
     if (this.hasUpgrade('angler_fish_market')) mult *= 1.85;
     if (this.hasUpgrade('angler_legend_lure')) mult *= 1.6;
+    const proRodLv = this.getEquipmentLevel('pro_rod');
+    if (proRodLv > 0) mult *= 1 + proRodLv * 0.25;
+    if (this.fishingFrenzyRemaining > 0) {
+      mult *= 1.65 + this.getEquipmentLevel('sonar_radar') * 0.3;
+    }
     return mult;
   }
 
   public getFishMarketStockPrice(): number {
     const unit = this.hasUpgrade('angler_fish_market') ? 55 : 28;
-    const bonus = this.hasUpgrade('angler_legend_lure') ? 1.4 : 1;
+    const bonus = (this.hasUpgrade('angler_legend_lure') ? 1.4 : 1) * (1 + this.getEquipmentLevel('pro_rod') * 0.2);
     return Math.round(unit * bonus);
   }
 
@@ -828,7 +852,7 @@ export class GameEngine {
     this.state.fishStock = 0;
     this.addCoins(coins);
     this.audio.playCoin();
-    this.pushToast('🐟', `渔市售出 ${sold} 尾鲜鱼！`, `获得 +${coins} 🪙，快去升级树点亮新装备吧！`);
+    this.pushToast('🐟', `渔市售出 ${sold} 尾鲜鱼！`, `获得 +${coins} 🪙，快去商店强化渔具与枪械吧！`);
     this.saveNow();
     this.notify();
     return { sold, coins };
@@ -837,7 +861,10 @@ export class GameEngine {
   public recordFishCatch(
     fishId: FishId,
     perfect: boolean,
-  ): { coins: number; hearts: number; isNew: boolean } {
+    kg = 1.0,
+    grade: '普通' | '肥美' | '巨物' | '鱼王' = '普通',
+    priceMult = 1.0,
+  ): { coins: number; hearts: number; isNew: boolean; isRecord: boolean; frenzyActive: boolean } {
     this.audio.unlock();
     const def = getFishById(fishId);
     const prev = this.state.fishCaught[fishId] ?? 0;
@@ -846,28 +873,49 @@ export class GameEngine {
     this.state.fishStock += 1;
     this.state.totalFishCaught += 1;
 
+    // Update fishing streak & trigger 《渔力全开》 (Fishing Frenzy) at 3+ consecutive catches!
+    this.state.fishingStreak = (this.state.fishingStreak ?? 0) + 1;
+    if (this.state.fishingStreak > (this.state.maxFishingStreak ?? 0)) {
+      this.state.maxFishingStreak = this.state.fishingStreak;
+    }
+    const justTriggeredFrenzy = this.state.fishingStreak === 3 && this.fishingFrenzyRemaining <= 0;
+    if (this.state.fishingStreak >= 3) {
+      this.fishingFrenzyRemaining = 18;
+    }
+
+    // Track personal best weight record per species
+    const prevRec = this.state.fishRecords[fishId] ?? 0;
+    const isRecord = kg > prevRec;
+    if (isRecord) {
+      this.state.fishRecords[fishId] = kg;
+    }
+
     const perfMult = perfect ? 1.4 : 1.0;
     const rodMult = this.getFishPriceMultiplier(def.water);
-    const coins = Math.round(def.coinReward * perfMult * rodMult);
-    const hearts = Math.round(def.heartReward * (perfect ? 1.5 : 1));
+    const recordBonus = isRecord && !isNew ? 1.25 : 1.0;
+    const coins = Math.round(def.coinReward * perfMult * rodMult * priceMult * recordBonus);
+    const hearts = Math.round(def.heartReward * (perfect ? 1.5 : 1) * (grade === '鱼王' ? 2 : 1));
     this.addCoins(coins);
     this.addHearts(hearts);
     this.addCozyMeter(perfect ? 14 : 9);
     this.audio.playSpecialGuest();
 
     const waterTag = def.water === 'saltwater' ? '🌊 咸水' : '🏞️ 淡水';
+    const gradeTag = grade === '普通' ? '' : `[${grade}] `;
     this.pushToast(
-      def.icon,
-      isNew
-        ? `🎣 新图鉴解锁：[${waterTag}] ${def.name}！`
-        : `🎣 [${waterTag}] 钓到 ${def.name}${perfect ? '（完美收杆！）' : ''}`,
-      isNew
-        ? `卖出 +${coins} 🪙 · +${hearts} 💖 · 永久营业 +1.5%`
-        : `卖出 +${coins} 🪙（可点亮升级树）· 鲜鱼库存 +1`,
+      grade === '鱼王' ? '👑' : def.icon,
+      justTriggeredFrenzy
+        ? `⚡ 渔力全开！${gradeTag}${def.name} (${kg}kg)`
+        : isRecord && !isNew
+          ? `🏆 破纪录！${gradeTag}${def.name} ${kg}kg`
+          : isNew
+            ? `🎣 新图鉴：[${waterTag}] ${def.name} (${kg}kg)`
+            : `🎣 ${gradeTag}${def.name} · ${kg}kg`,
+      `卖出 +${coins} 🪙 · +${hearts} 💖 · 连竿 ${this.state.fishingStreak}${this.fishingFrenzyRemaining > 0 ? ' · ⚡渔力全开中!' : ''}`,
     );
     this.saveNow();
     this.notify();
-    return { coins, hearts, isNew };
+    return { coins, hearts, isNew, isRecord, frenzyActive: this.fishingFrenzyRemaining > 0 };
   }
 
   public getEquipmentLevel(id: EquipmentId): number {
@@ -1375,6 +1423,9 @@ export class GameEngine {
     }
     if (this.state.criticRushRemaining > 0) {
       this.state.criticRushRemaining = Math.max(0, this.state.criticRushRemaining - safeDt);
+    }
+    if (this.fishingFrenzyRemaining > 0) {
+      this.fishingFrenzyRemaining = Math.max(0, this.fishingFrenzyRemaining - safeDt);
     }
     if (this.state.specialBuffRemaining > 0) {
       this.state.specialBuffRemaining = Math.max(0, this.state.specialBuffRemaining - safeDt);

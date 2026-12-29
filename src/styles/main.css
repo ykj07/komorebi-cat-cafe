@@ -2158,3 +2158,35 @@ button {
 .nearby-action-fab {
   bottom: 186px !important;
 }
+
+/* v13.0 《渔力全开》 Fishing Frenzy Status Bar & Quick-Sell Row */
+.fishing-frenzy-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: rgba(242, 228, 198, 0.72);
+  border: 1px solid rgba(196, 154, 96, 0.35);
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b4622;
+}
+.fishing-frenzy-bar.is-frenzy {
+  background: linear-gradient(90deg, #ffdf6b, #ffae42);
+  border-color: #d97a16;
+  color: #4f2506;
+  box-shadow: 0 0 12px rgba(255, 192, 64, 0.55);
+}
+.fishing-btn-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.fishing-btn-row .secondary-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 9px 12px;
+}

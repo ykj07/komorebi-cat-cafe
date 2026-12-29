@@ -842,6 +842,7 @@ export class UIController {
     const renderFishCard = (f: (typeof FISH_DEFS)[number]) => {
       const count = this.engine.state.fishCaught[f.id] ?? 0;
       const caught = count > 0;
+      const bestKg = this.engine.state.fishRecords?.[f.id] ?? 0;
       const rarityCls =
         f.rarity === '传说' ? 'is-legend' : f.rarity === '稀有' ? 'is-rare' : 'is-common';
       const sellHint = Math.round(f.coinReward * this.engine.getFishPriceMultiplier(f.water));
@@ -857,7 +858,7 @@ export class UIController {
           <div class="entry-main">
             <div class="entry-head">
               <strong>${caught ? f.name : f.water === 'saltwater' ? '未钓获的咸水海鱼' : '未钓获的淡水鱼儿'}</strong>
-              <span class="rarity-pill ${rarityCls}">${f.rarity}${caught ? ` ×${count} · ${sellHint}🪙` : ''}</span>
+              <span class="rarity-pill ${rarityCls}">${f.rarity}${caught ? ` ×${count}${bestKg > 0 ? ` · 🏆${bestKg}kg` : ''} · ${sellHint}🪙` : ''}</span>
             </div>
             <p class="entry-desc">${caught ? f.lore : lockHint}</p>
           </div>
@@ -868,8 +869,8 @@ export class UIController {
     const fishMarketHtml = `
       <div class="fish-market-bar">
         <div>
-          <strong>⛵ 渔市收购站 · 鲜鱼库存 ${stockCount} 尾</strong>
-          <small>每解锁 1 种鱼全店永久 +1.5%（共 ${uniqueFish}/${FISH_DEFS.length} · +${fishBonusPct}%）· 钓鱼换金币点亮升级树</small>
+          <strong>⛵ 渔市收购站 · 鲜鱼库存 ${stockCount} 尾 · ⚡ 渔力 ${this.engine.getFishingPower()}</strong>
+          <small>每解锁 1 种鱼全店永久 +1.5%（共 ${uniqueFish}/${FISH_DEFS.length} · +${fishBonusPct}%）· 最高连竿 ${this.engine.state.maxFishingStreak ?? 0}</small>
         </div>
         <button
           type="button"

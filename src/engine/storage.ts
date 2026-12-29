@@ -55,6 +55,9 @@ export function createInitialSaveState(): GameSaveState {
     },
     fishStock: 0,
     fishCaught: {},
+    fishRecords: {},
+    fishingStreak: 0,
+    maxFishingStreak: 0,
     totalFishCaught: 0,
     totalForaged: 0,
     totalSpecialsBrewed: 0,
@@ -189,6 +192,14 @@ export function sanitizeSaveState(raw: unknown): GameSaveState | null {
       data.fishCaught && typeof data.fishCaught === 'object'
         ? { ...data.fishCaught }
         : {},
+    fishRecords:
+      data.fishRecords && typeof data.fishRecords === 'object'
+        ? { ...data.fishRecords }
+        : {},
+    fishingStreak:
+      typeof data.fishingStreak === 'number' ? Math.max(0, Math.floor(data.fishingStreak)) : 0,
+    maxFishingStreak:
+      typeof data.maxFishingStreak === 'number' ? Math.max(0, Math.floor(data.maxFishingStreak)) : 0,
     totalFishCaught:
       typeof data.totalFishCaught === 'number' ? Math.max(0, Math.floor(data.totalFishCaught)) : 0,
     totalForaged:

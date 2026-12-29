@@ -4,7 +4,13 @@ export type WaterZone = 'freshwater' | 'saltwater';
 
 export type FirearmId = 'sniper' | 'rifle' | 'pistol' | 'shotgun' | 'smg';
 
-export type GearPassiveId = 'sprint_boots' | 'tac_vest' | 'pro_rod' | 'hollow_ammo';
+export type GearPassiveId =
+  | 'sprint_boots'
+  | 'tac_vest'
+  | 'pro_rod'
+  | 'hollow_ammo'
+  | 'golden_bait'
+  | 'sonar_radar';
 
 export type EquipmentId = FirearmId | GearPassiveId;
 
@@ -157,6 +163,8 @@ export type FishId =
   | 'moon_eel'
   | 'starlight_glass'
   | 'sunlight_dragon_koi'
+  | 'jade_catfish'
+  | 'golden_emperor_koi'
   | 'sea_sardine'
   | 'coral_clownfish'
   | 'silver_mackerel'
@@ -164,7 +172,9 @@ export type FishId =
   | 'reef_grouper'
   | 'azure_flyingfish'
   | 'bluefin_tuna'
-  | 'starlight_manta';
+  | 'starlight_manta'
+  | 'golden_sailfish'
+  | 'star_whale_shark';
 
 export type SpecialBrewId =
   | 'truffle_latte'
@@ -236,6 +246,9 @@ export interface GameSaveState {
   inventory: Record<ForageKind, number>;
   fishStock: number;
   fishCaught: Record<string, number>;
+  fishRecords: Record<string, number>;
+  fishingStreak: number;
+  maxFishingStreak: number;
   totalFishCaught: number;
   totalForaged: number;
   totalSpecialsBrewed: number;

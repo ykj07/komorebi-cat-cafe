@@ -165,10 +165,32 @@ export const EQUIPMENT_CATALOG: EquipmentDef[] = [
     kind: 'passive',
     name: '星辉碳素钓竿',
     icon: '🎣',
-    tag: '钓鱼金币 +25%/级',
-    description: '精密碳纤维双水域钓竿，每级提升 25% 钓鱼卖鱼收益，助你快速赚金买装备。',
+    tag: '钓鱼金币 +25%/级 · 渔力 +35',
+    description: '精密碳纤维双水域钓竿，每级提升 25% 钓鱼卖鱼收益并大幅拓宽绿色上钩甜区。',
     unlockCost: 125,
     upgradeBaseCost: 135,
+    maxLevel: 3,
+  },
+  {
+    id: 'golden_bait',
+    kind: 'passive',
+    name: '黄金爆护诱饵',
+    icon: '🪱',
+    tag: '巨物/鱼王概率 +25%/级 · 咬钩提速',
+    description: '《渔力全开》秘制金粉窝料！大幅提高巨物与传说鱼王上钩率，咬钩等待大幅缩短。',
+    unlockCost: 115,
+    upgradeBaseCost: 125,
+    maxLevel: 3,
+  },
+  {
+    id: 'sonar_radar',
+    kind: 'passive',
+    name: '深海鱼群声呐',
+    icon: '📡',
+    tag: '渔力全开倍率 +30%/级 · 巨物加权',
+    description: '锁定沸腾鱼群窝点！每级提升 30%「渔力全开」连竿爆发收益并增加鱼重体型。',
+    unlockCost: 165,
+    upgradeBaseCost: 175,
     maxLevel: 3,
   },
 ];
@@ -213,5 +235,12 @@ export function isFirearmId(id: string): id is FirearmId {
 }
 
 export function isGearPassiveId(id: string): id is GearPassiveId {
-  return id === 'sprint_boots' || id === 'tac_vest' || id === 'pro_rod' || id === 'hollow_ammo';
+  return (
+    id === 'sprint_boots' ||
+    id === 'tac_vest' ||
+    id === 'pro_rod' ||
+    id === 'hollow_ammo' ||
+    id === 'golden_bait' ||
+    id === 'sonar_radar'
+  );
 }

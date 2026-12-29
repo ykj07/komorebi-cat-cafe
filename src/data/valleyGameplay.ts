@@ -267,7 +267,103 @@ export const FISH_DEFS: FishDef[] = [
     sweetZoneWidth: 0.13,
     lore: '只在海面风平浪静时现身的深海星光之灵，双翼如缀满银河碎钻！',
   },
+  // v13.0 《渔力全开》新增 4 种鱼王/巨物鱼种（总计 20 种）
+  {
+    id: 'jade_catfish',
+    name: '翡翠深潭巨鲶',
+    icon: '🐉',
+    water: 'freshwater',
+    rarity: '稀有',
+    color: '#4db88a',
+    coinReward: 150,
+    heartReward: 3,
+    weight: 5.5,
+    sweetZoneWidth: 0.16,
+    lore: '潜伏于荷塘水车暗礁下的大胡须巨鲶，拉力惊人，常年稳居溪流体重榜前列！',
+  },
+  {
+    id: 'golden_emperor_koi',
+    name: '鱼王·金鳞御锦鲤',
+    icon: '🏆',
+    water: 'freshwater',
+    rarity: '传说',
+    color: '#ffb72b',
+    coinReward: 350,
+    heartReward: 7,
+    weight: 1.9,
+    sweetZoneWidth: 0.13,
+    lore: '渔力全开时现身的溪流帝王锦鲤，通体流金，一尾即可抵十杯特调！',
+  },
+  {
+    id: 'golden_sailfish',
+    name: '深海黄金旗鱼',
+    icon: '🗡️',
+    water: 'saltwater',
+    rarity: '稀有',
+    color: '#f2b84b',
+    coinReward: 225,
+    heartReward: 5,
+    weight: 4.0,
+    sweetZoneWidth: 0.145,
+    lore: '背鳍如金色风帆破浪疾驰的远海游侠，极考验遛鱼手速！',
+  },
+  {
+    id: 'star_whale_shark',
+    name: '鱼王·星海巨鲸鲨',
+    icon: '🐋',
+    water: 'saltwater',
+    rarity: '传说',
+    color: '#5fa4f5',
+    coinReward: 480,
+    heartReward: 10,
+    weight: 1.5,
+    sweetZoneWidth: 0.125,
+    lore: '海湾传说级巨无霸鱼王，背负星辰斑纹，钓起它即登顶全岛渔神榜！',
+  },
 ];
+
+export type FishWeightGrade = '普通' | '肥美' | '巨物' | '鱼王';
+
+export function rollFishCatchWeight(
+  fish: FishDef,
+  frenzyActive: boolean,
+  goldenBaitLv: number,
+  sonarLv: number,
+): { kg: number; grade: FishWeightGrade; priceMult: number } {
+  const baseKg =
+    fish.id === 'star_whale_shark'
+      ? 58
+      : fish.id === 'bluefin_tuna' || fish.id === 'golden_sailfish' || fish.id === 'starlight_manta'
+        ? 24
+        : fish.id === 'golden_emperor_koi' || fish.id === 'sunlight_dragon_koi' || fish.id === 'jade_catfish'
+          ? 12
+          : fish.rarity === '稀有'
+            ? 4.6
+            : 1.4;
+
+  const luckBoost = (frenzyActive ? 0.22 : 0) + goldenBaitLv * 0.1 + sonarLv * 0.06;
+  const r = Math.random() + luckBoost;
+  let grade: FishWeightGrade = '普通';
+  let sizeFactor = 0.72 + Math.random() * 0.45;
+  let priceMult = 1.0;
+
+  if (r > 1.06) {
+    grade = '鱼王';
+    sizeFactor = 2.05 + Math.random() * 0.65;
+    priceMult = 2.8;
+  } else if (r > 0.84) {
+    grade = '巨物';
+    sizeFactor = 1.45 + Math.random() * 0.45;
+    priceMult = 1.75;
+  } else if (r > 0.52) {
+    grade = '肥美';
+    sizeFactor = 1.12 + Math.random() * 0.28;
+    priceMult = 1.25;
+  }
+
+  const kg = Math.max(0.2, Number((baseKg * sizeFactor).toFixed(1)));
+  return { kg, grade, priceMult };
+}
 
 export function getFishById(id: FishId): FishDef {
   return FISH_DEFS.find((f) => f.id === id) ?? FISH_DEFS[0];
@@ -282,6 +378,8 @@ export function rollRandomFish(
   isNight: boolean,
   hasOceanRod = false,
   hasLegendLure = false,
+  frenzyActive = false,
+  goldenBaitLv = 0,
 ): FishDef {
   const pool = getFishByWater(water);
   const weighted = pool.map((f) => {
@@ -295,6 +393,14 @@ export function rollRandomFish(
     if (hasLegendLure) {
       if (f.rarity === '传说') w *= 2.6;
       else if (f.rarity === '稀有') w *= 1.45;
+    }
+    if (frenzyActive) {
+      if (f.rarity === '传说') w *= 2.8;
+      else if (f.rarity === '稀有') w *= 1.65;
+    }
+    if (goldenBaitLv > 0) {
+      if (f.rarity === '传说') w *= 1 + goldenBaitLv * 0.45;
+      else if (f.rarity === '稀有') w *= 1 + goldenBaitLv * 0.25;
     }
     return { fish: f, w };
   });
