@@ -2190,3 +2190,51 @@ button {
   white-space: nowrap;
   padding: 9px 12px;
 }
+
+/* ===== v14.0 Player HP HUD & Drivable Vehicle Controls ===== */
+.hp-meter-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 112px;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: rgba(255, 249, 240, 0.88);
+  border: 1px solid rgba(180, 90, 76, 0.25);
+  box-shadow: 0 2px 8px rgba(72, 46, 26, 0.08);
+}
+
+.hp-meter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #7c2d2d;
+}
+
+.hp-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(180, 70, 60, 0.18);
+  overflow: hidden;
+}
+
+.hp-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e5534b, #f07b5e);
+  transition: width 0.18s ease;
+}
+
+.hp-meter-box.is-low {
+  border-color: #ef4444;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.45);
+}
+
+.camera-fab.is-driving {
+  background: linear-gradient(135deg, #1b8fb8, #146a96) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+}

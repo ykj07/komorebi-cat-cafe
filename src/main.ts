@@ -34,6 +34,12 @@ function bootstrap(): void {
   const sprintLabel = document.getElementById('sprint-label');
   const jumpBtn = document.getElementById('btn-jump') as HTMLButtonElement | null;
   const waveBtn = document.getElementById('btn-wave') as HTMLButtonElement | null;
+  const vehicleBtn = document.getElementById('btn-vehicle') as HTMLButtonElement | null;
+  const vehicleIcon = document.getElementById('btn-vehicle-icon');
+  const vehicleLabel = document.getElementById('btn-vehicle-label');
+  const playerHpPill = document.getElementById('player-hp-pill');
+  const playerHpVal = document.getElementById('player-hp-val');
+  const playerHpFill = document.getElementById('player-hp-fill');
   const nearbyBtn = document.getElementById('btn-nearby-action') as HTMLButtonElement | null;
   const nearbyLabel = document.getElementById('nearby-action-label');
   const hintBar = document.getElementById('stage-hint-bar');
@@ -260,6 +266,12 @@ function bootstrap(): void {
         r3d.toggleSniperScope();
       });
     }
+    if (vehicleBtn) {
+      vehicleBtn.addEventListener('click', () => {
+        vehicleBtn.blur();
+        r3d.toggleVehicle();
+      });
+    }
     if (fireWeaponBtn) {
       fireWeaponBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -271,6 +283,7 @@ function bootstrap(): void {
       fireWeaponBtn.addEventListener('pointerleave', stopAutoFire);
       fireWeaponBtn.addEventListener('pointercancel', stopAutoFire);
     }
+    (window as unknown as Record<string, unknown>).__komorebi = { engine, scene3d: r3d };
   } catch {
     renderer = new CanvasRenderer(canvas, engine);
     if (camBtn) camBtn.hidden = true;
@@ -351,6 +364,33 @@ function bootstrap(): void {
       if (scopeRangeLabel && scene3d.isSniperScoped()) {
         const m = scene3d.getAimRangeMeters();
         scopeRangeLabel.textContent = m > 0 ? `🎯 锁定目标：${m} m` : '测距：自由瞄准中';
+      }
+      if (playerHpPill && playerHpVal && playerHpFill) {
+        const hpState = scene3d.getPlayerHpStatus();
+        const pct = Math.max(0, Math.min(100, Math.round((hpState.hp / hpState.maxHp) * 100)));
+        playerHpVal.textContent = `${hpState.hp}/${hpState.maxHp}`;
+        playerHpFill.style.width = `${pct}%`;
+        playerHpPill.classList.toggle('is-low', pct <= 35);
+      }
+      if (vehicleBtn && vehicleIcon && vehicleLabel) {
+        const vs = scene3d.getVehicleStatus();
+        vehicleBtn.classList.toggle('is-driving', vs.active !== 'none');
+        if (vs.active === 'boat') {
+          vehicleIcon.textContent = '⚓';
+          vehicleLabel.textContent = vs.speedKnots > 1 ? `离船 (${vs.speedKnots}节 · B)` : '离船登岸 (B)';
+        } else if (vs.active === 'car') {
+          vehicleIcon.textContent = '🚪';
+          vehicleLabel.textContent = vs.speedKnots > 1 ? `下车 (${vs.speedKnots}km/h)` : '下车 (B)';
+        } else if (vs.nearby === 'boat') {
+          vehicleIcon.textContent = '🚤';
+          vehicleLabel.textContent = '登船出海 (B)';
+        } else if (vs.nearby === 'car') {
+          vehicleIcon.textContent = '🚗';
+          vehicleLabel.textContent = '驾驶越野车 (B)';
+        } else {
+          vehicleIcon.textContent = '🚤';
+          vehicleLabel.textContent = '载具/出海 (B)';
+        }
       }
     }
 

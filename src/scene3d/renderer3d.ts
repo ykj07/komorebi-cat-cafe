@@ -12,10 +12,12 @@ import {
 import { isFirearmId } from '../data/equipment.ts';
 import type { FirearmId, HotbarItemId, TimePhase, WaterZone } from '../types.ts';
 import type { FishingVisualState } from '../ui/fishingGame.ts';
-import { getGroundHeight, MAX_ISLAND_RADIUS, resolveWorldCollision } from './collision.ts';
+import { getGroundHeight, MAX_ISLAND_RADIUS, OUTER_ISLAND, resolveWorldCollision } from './collision.ts';
 import { simTo3D, world3DToSim } from './coords.ts';
+import { createEnemySystem, type EnemySystem } from './enemySystem.ts';
 import { ValleyForagingSystem } from './foragingSystem.ts';
 import { FpvViewmodelRig } from './fpvWeapons.ts';
+import { createVehicleSystem, type VehicleKind, type VehicleSystem } from './vehicleSystem.ts';
 import {
   buildAccessoryMesh,
   buildCafeCabin,
@@ -193,8 +195,14 @@ export class Scene3DRenderer {
   private livingProps: ValleyLivingPropsRig;
   private foraging: ValleyForagingSystem;
   private wildlife: ValleyWildlifeSystem;
+  private vehicles: VehicleSystem;
+  private enemies: EnemySystem;
   private shootingRange: ShootingRangeSystem;
   private fpvWeapons: FpvViewmodelRig;
+  private activeVehicle: VehicleKind = 'none';
+  private playerHp = 100;
+  private playerRegenDelay = 0;
+  private playerHurtFlash = 0;
   private fishingBobber: THREE.Group;
   private fishingVisual: FishingVisualState = { active: false, biting: false, zone: 'freshwater' };
   private minimapCanvas: HTMLCanvasElement | null = null;
@@ -342,7 +350,7 @@ export class Scene3DRenderer {
     this.scene.background = this.curBgColor.clone();
     this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0034);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.12, 440);
+    this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.12, 540);
     const p = CAMERA_PRESETS.follow;
     this.camera.position.set(...p.pos);
     // Attach camera to scene so First-Person 3D Weapons & Fishing Rod viewmodels render cleanly!
@@ -515,6 +523,13 @@ export class Scene3DRenderer {
     // v8.0 Animated CC0 GLB Valley Wildlife (Fox, Deer, Shiba Inu, Alpaca)!
     this.wildlife = new ValleyWildlifeSystem();
     this.scene.add(this.wildlife.group);
+
+    // v14.0 Drivable Vehicles (Fishing Motorboat & Island Off-Road Car) + Hostile Enemies!
+    this.vehicles = createVehicleSystem();
+    this.scene.add(this.vehicles.group);
+    this.enemies = createEnemySystem();
+    this.scene.add(this.enemies.group);
+    this.playerHp = this.engine.getMaxPlayerHp();
 
     // v8.0 Valley & Ocean Shooting Range Targets (Boards, Buoys, Balloons)!
     this.shootingRange = new ShootingRangeSystem();
@@ -818,6 +833,7 @@ export class Scene3DRenderer {
     const shootableMeshes = [
       ...this.shootingRange.getShootableMeshes(),
       ...this.wildlife.getShootableMeshes(),
+      ...this.enemies.hitMeshes,
     ];
 
     for (let p = 0; p < stats.pellets; p++) {
@@ -833,6 +849,7 @@ export class Scene3DRenderer {
         const data = hit.object.userData as {
           targetId?: number;
           wildlifeId?: string;
+          enemyId?: string;
           isBullseye?: boolean;
         };
         const distMeters = Math.max(1, hit.distance);
@@ -841,7 +858,35 @@ export class Scene3DRenderer {
         this.shootingRange.spawnTracer(origin, hit.point, isBullseye ? 0xffd24a : 0xfff3b0);
         this.spawn3DBurst(hit.point, isBullseye ? 0xffd54a : 0xf06553, isBullseye ? 12 : 6);
 
-        if (data.wildlifeId !== undefined) {
+        if (data.enemyId !== undefined) {
+          const isHeadshot = hit.point.y > (hit.object.parent?.position.y ?? 0) + 1.55;
+          const dmg = Math.round(stats.damage * (isHeadshot ? 1.65 : 1.0));
+          const eRes = this.enemies.applyHit(hit.object, dmg);
+          if (eRes) {
+            if (eRes.defeated) {
+              this.spawn3DBurst(hit.point, 0xffd24a, 24);
+              this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
+              totalHitCoins += eRes.bountyCoins;
+              anyCritOrKill = true;
+            } else {
+              this.engine.audio.playTargetHit(isHeadshot);
+            }
+            this.damagePopups3D.push({
+              pos: hit.point.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.55, 0)),
+              text: eRes.defeated
+                ? `⚔️ -${dmg} 击败!`
+                : isHeadshot
+                  ? `💥 -${dmg} 爆头`
+                  : `-${dmg}`,
+              color: eRes.defeated ? '#ffdf5e' : isHeadshot ? '#ff9f43' : '#ff5252',
+              crit: isHeadshot || eRes.defeated,
+              life: 0,
+              maxLife: 0.95,
+            });
+            this.shootCombo = Math.min(8, this.shootCombo + 1);
+            this.shootComboTimer = 6.0;
+          }
+        } else if (data.wildlifeId !== undefined) {
           const dmg = Math.round(stats.damage * (isBullseye ? 1.5 : 1.0));
           const wRes = this.wildlife.damageWildlife(data.wildlifeId, dmg);
           if (wRes) {
@@ -932,6 +977,135 @@ export class Scene3DRenderer {
       this.startReload();
     }
     return true;
+  }
+
+  /** v14.0 Board/disembark drivable Boat or Off-Road Car (or summon boat at dock/pier!) */
+  public toggleVehicle(): VehicleKind {
+    this.engine.audio.unlock();
+    if (this.activeVehicle !== 'none') {
+      const prev = this.activeVehicle;
+      const spot = this.vehicles.getDisembarkPos(prev);
+      this.activeVehicle = 'none';
+      this.playerPos.set(spot.x, getGroundHeight(spot.x, spot.z), spot.z);
+      this.playerRig.group.visible = !this.isFirstPerson;
+      this.walkDestination = null;
+      this.engine.audio.playSparkle();
+      this.engine.pushToast(prev === 'boat' ? '⚓' : '🚗', prev === 'boat' ? '已离船登岸' : '已下车', spot.note);
+      return 'none';
+    }
+
+    const near = this.vehicles.getNearbyVehicle(this.playerPos.x, this.playerPos.z);
+    if (near) {
+      this.activeVehicle = near;
+      this.walkDestination = null;
+      this.playerRig.walkTargetRing.visible = false;
+      this.playerRig.group.visible = false;
+      const v = near === 'boat' ? this.vehicles.boat : this.vehicles.car;
+      this.playerPos.set(v.x, v.y + 0.5, v.z);
+      this.fpvYaw = v.heading;
+      this.fpvYawTarget = v.heading;
+      this.currentPreset = 'follow';
+      this.engine.audio.playSparkle();
+      this.engine.pushToast(
+        v.icon,
+        near === 'boat' ? '已登上渔力快艇！扬帆出海！' : '已坐上海岛越野车！',
+        near === 'boat'
+          ? 'WASD/摇杆驾驶出海 · 向南航行直达「海盗宝藏岛」 · 海上按 E 随时深海垂钓！'
+          : 'WASD/摇杆驰骋海岛 · 按 B 随时下车',
+      );
+      return near;
+    }
+
+    // If far from both vehicles, if near south coast/pier or outer island, summon boat and board!
+    if (this.playerPos.z > 24.0) {
+      this.vehicles.summonBoatToDock(this.playerPos.x, this.playerPos.z);
+      this.activeVehicle = 'boat';
+      this.playerRig.group.visible = false;
+      const b = this.vehicles.boat;
+      this.playerPos.set(b.x, b.y + 0.5, b.z);
+      this.fpvYaw = b.heading;
+      this.fpvYawTarget = b.heading;
+      this.currentPreset = 'follow';
+      this.engine.audio.playSparkle();
+      this.engine.pushToast(
+        '🚤',
+        '渔力快艇已靠泊并登船！',
+        'WASD/摇杆向南驶向深海与海盗宝藏岛，海上按 E 随时抛竿！',
+      );
+      return 'boat';
+    }
+
+    // Otherwise summon & board the Island Off-Road Car right beside the player!
+    const safeCar = resolveWorldCollision(this.playerPos.x + 2.2, this.playerPos.z + 1.5, 1.35, false);
+    this.vehicles.car.x = safeCar.x;
+    this.vehicles.car.z = Math.min(30.2, safeCar.z);
+    this.vehicles.car.y = getGroundHeight(this.vehicles.car.x, this.vehicles.car.z) + 0.02;
+    this.vehicles.car.speed = 0;
+    this.activeVehicle = 'car';
+    this.playerRig.group.visible = false;
+    this.playerPos.set(this.vehicles.car.x, this.vehicles.car.y + 0.6, this.vehicles.car.z);
+    this.currentPreset = 'follow';
+    this.engine.audio.playSparkle();
+    this.engine.pushToast('🚗', '海岛越野车已就位并上车！', 'WASD/摇杆疾驰海岛 · 前往南岸栈桥可换乘快艇出海');
+    return 'car';
+  }
+
+  public getVehicleStatus(): {
+    active: VehicleKind;
+    nearby: 'boat' | 'car' | null;
+    speedKnots: number;
+    inOpenSea: boolean;
+  } {
+    const active = this.activeVehicle;
+    const nearby = active === 'none' ? this.vehicles.getNearbyVehicle(this.playerPos.x, this.playerPos.z) : null;
+    const rawSpeed =
+      active === 'boat'
+        ? Math.abs(this.vehicles.boat.speed)
+        : active === 'car'
+          ? Math.abs(this.vehicles.car.speed)
+          : 0;
+    return {
+      active,
+      nearby,
+      speedKnots: Math.round(rawSpeed * 1.8),
+      inOpenSea: active === 'boat' && this.playerPos.z > 46,
+    };
+  }
+
+  public getPlayerHpStatus(): { hp: number; maxHp: number; hurtFlash: number } {
+    const maxHp = this.engine.getMaxPlayerHp();
+    if (this.playerHp > maxHp) this.playerHp = maxHp;
+    return { hp: Math.ceil(this.playerHp), maxHp, hurtFlash: this.playerHurtFlash };
+  }
+
+  private damagePlayer(rawDamage: number, attackerName: string): void {
+    const armorLv = this.engine.getArmorVestLevel();
+    const reduced = Math.max(4, Math.round(rawDamage * (1 - armorLv * 0.12)));
+    this.playerHp = Math.max(0, this.playerHp - reduced);
+    this.playerRegenDelay = 5.0;
+    this.playerHurtFlash = 0.65;
+    this.engine.audio.playDryFire();
+    this.damagePopups3D.push({
+      pos: new THREE.Vector3(this.playerPos.x, this.playerPos.y + 2.0, this.playerPos.z),
+      text: `-${reduced} HP`,
+      color: '#ff4d4f',
+      crit: true,
+      life: 0,
+      maxLife: 0.85,
+    });
+
+    if (this.playerHp <= 0) {
+      // Safe cozy retreat back to the café courtyard with zero coin penalty!
+      this.activeVehicle = 'none';
+      this.playerHp = this.engine.getMaxPlayerHp();
+      this.playerPos.set(-0.8, 0.18, 0.6);
+      this.playerRig.group.visible = !this.isFirstPerson;
+      this.engine.pushToast(
+        '🏥',
+        `被 ${attackerName} 击退！已安全撤回猫咖小院`,
+        '生命值已回满（零金币损失）· 商店购买防护甲与高阶枪械再战宝藏岛！',
+      );
+    }
   }
 
   public setLookSensitivity(value: number): void {
@@ -1217,13 +1391,16 @@ export class Scene3DRenderer {
           e.preventDefault();
           this.triggerNearbyInteraction();
         } else if (this.activeHotbarItem === 'rod') {
-          const nearOcean = this.playerPos.z > 25.5;
+          const nearOcean = this.playerPos.z > 25.5 || this.activeVehicle === 'boat';
           const nearPond = Math.hypot(this.playerPos.x - 19.6, this.playerPos.z - 6.4) < 11.5;
           if (nearOcean || nearPond) {
             e.preventDefault();
             this.onStartFishing?.(nearOcean ? 'saltwater' : 'freshwater');
           }
         }
+      } else if (!this.fishingVisual.active && (e.code === 'KeyB' || lowerKey === 'b')) {
+        e.preventDefault();
+        this.toggleVehicle();
       } else if (!this.fishingVisual.active && (e.code === 'KeyG' || lowerKey === 'g')) {
         e.preventDefault();
         this.triggerEmote('wave');
@@ -1626,7 +1803,10 @@ export class Scene3DRenderer {
       // Check center gaze for range targets OR interactive cozy props
       this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
       if (this.isWeaponEquipped()) {
-        const rangeHits = this.raycaster.intersectObjects(this.shootingRange.getShootableMeshes(), false);
+        const rangeHits = this.raycaster.intersectObjects(
+          [...this.shootingRange.getShootableMeshes(), ...this.enemies.hitMeshes],
+          false,
+        );
         this.isGazingInteractive = rangeHits.length > 0;
         this.currentAimRangeMeters =
           rangeHits.length > 0 ? Math.round(rangeHits[0].distance) : 0;
@@ -1645,7 +1825,8 @@ export class Scene3DRenderer {
           this.isLerpingCamera = false;
         }
       } else if (this.currentPreset === 'follow') {
-        const desiredTarget = new THREE.Vector3(this.playerPos.x, playerGroundY + 1.0, this.playerPos.z);
+        const followY = this.activeVehicle !== 'none' ? this.playerPos.y + 0.8 : playerGroundY + 1.0;
+        const desiredTarget = new THREE.Vector3(this.playerPos.x, followY, this.playerPos.z);
         const delta = desiredTarget.clone().sub(this.controls.target);
         const step = delta.multiplyScalar(Math.min(1, safeDt * 6.5));
         this.controls.target.add(step);
@@ -1659,6 +1840,27 @@ export class Scene3DRenderer {
     this.livingProps.update(this.elapsed, safeDt, this.engine.getTimePhase());
     this.foraging.update(this.elapsed, safeDt);
     this.wildlife.update(safeDt, this.elapsed);
+    this.vehicles.update(this.elapsed, safeDt, this.activeVehicle);
+    this.enemies.update(
+      this.elapsed,
+      safeDt,
+      this.playerPos.x,
+      this.playerPos.z,
+      this.activeVehicle === 'boat',
+      (dmg, attacker) => this.damagePlayer(dmg, attacker),
+    );
+    // Smooth out-of-combat player HP regeneration & hurt vignette decay
+    if (this.playerHurtFlash > 0) {
+      this.playerHurtFlash = Math.max(0, this.playerHurtFlash - safeDt * 1.4);
+    }
+    if (this.playerRegenDelay > 0) {
+      this.playerRegenDelay = Math.max(0, this.playerRegenDelay - safeDt);
+    } else {
+      const maxHp = this.engine.getMaxPlayerHp();
+      if (this.playerHp < maxHp) {
+        this.playerHp = Math.min(maxHp, this.playerHp + safeDt * 5.5);
+      }
+    }
     this.shootingRange.update(this.elapsed, safeDt);
     if (this.reloadingWeapon && this.reloadTimer > 0) {
       this.reloadTimer -= safeDt;
@@ -1714,6 +1916,31 @@ export class Scene3DRenderer {
     if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) inputForward -= 1;
     if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) inputRight += 1;
     if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) inputRight -= 1;
+
+    // v14.0 Vehicle Driving Mode (Boat on open ocean OR Island Off-Road Car on land!)
+    if (this.activeVehicle !== 'none') {
+      const throttle = Math.max(-1, Math.min(1, inputForward));
+      const steer = Math.max(-1, Math.min(1, inputRight));
+      const state = this.vehicles.drive(
+        this.activeVehicle,
+        throttle,
+        steer,
+        dt,
+        this.engine.getBoatEngineLevel(),
+      );
+      this.playerPos.set(
+        state.x,
+        state.y + (this.activeVehicle === 'boat' ? 0.55 : 0.7),
+        state.z,
+      );
+      this.playerYaw = state.heading;
+      this.playerWalkPhase = 0;
+      this.playerJumpY = 0;
+      this.playerVelY = 0;
+      this.isPlayerGrounded = true;
+      this.playerRig.group.visible = false;
+      return;
+    }
 
     const isSprinting =
       this.sprintToggled ||
@@ -2021,6 +2248,24 @@ export class Scene3DRenderer {
             this.livingProps.triggerReaction(lm.id);
             this.spawn3DBurst(new THREE.Vector3(lm.x, 1.8, lm.z), lm.burstColor, 12);
           }
+        });
+      }
+    }
+
+    // 7. v14.0 Open-Sea Boat Fishing OR Nearby Drivable Vehicle (Boat / Car) Prompt!
+    if (this.activeVehicle === 'boat') {
+      consider(0.1, '🎣 深海远洋抛竿海钓 (E)', () => {
+        this.onStartFishing?.('saltwater');
+      });
+    } else if (this.activeVehicle === 'none') {
+      const nearVeh = this.vehicles.getNearbyVehicle(this.playerPos.x, this.playerPos.z);
+      if (nearVeh === 'boat') {
+        consider(1.2, '🚤 登上渔力快艇出海 (E / B)', () => {
+          this.toggleVehicle();
+        });
+      } else if (nearVeh === 'car') {
+        consider(1.3, '🚗 驾驶海岛越野车 (E / B)', () => {
+          this.toggleVehicle();
         });
       }
     }
@@ -2850,6 +3095,17 @@ export class Scene3DRenderer {
       ctx.fillStyle = `rgba(255, 252, 245, ${this.engine.photoFlash * 0.78})`;
       ctx.fillRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
     }
+
+    // 8. v14.0 Enemy hit red edge vignette
+    if (this.playerHurtFlash > 0.01) {
+      const ow = this.overlayCanvas.width;
+      const oh = this.overlayCanvas.height;
+      const grad = ctx.createRadialGradient(ow * 0.5, oh * 0.5, ow * 0.25, ow * 0.5, oh * 0.5, ow * 0.65);
+      grad.addColorStop(0, 'rgba(220, 38, 38, 0)');
+      grad.addColorStop(1, `rgba(220, 38, 38, ${(this.playerHurtFlash * 0.45).toFixed(3)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, ow, oh);
+    }
   }
 
   private renderMinimap(): void {
@@ -2861,9 +3117,11 @@ export class Scene3DRenderer {
     const H = canvas.height;
     const cx = W * 0.5;
     const cy = H * 0.5;
-    const mapSpan = MAX_ISLAND_RADIUS + 9.5;
+    // Shift map center south when sailing out toward Outer Pirate Island!
+    const mapCenterZ = Math.max(0, Math.min(95, this.playerPos.z - 22));
+    const mapSpan = MAX_ISLAND_RADIUS + 26;
     const toX = (wx: number) => cx + (wx / mapSpan) * (W * 0.47);
-    const toY = (wz: number) => cy + (wz / mapSpan) * (H * 0.47);
+    const toY = (wz: number) => cy + ((wz - mapCenterZ) / mapSpan) * (H * 0.47);
     const scaleR = (wr: number) => (wr / mapSpan) * (W * 0.47);
 
     ctx.clearRect(0, 0, W, H);
@@ -2880,7 +3138,19 @@ export class Scene3DRenderer {
     ctx.fillStyle = '#ecd7a4';
     ctx.fillRect(0, toY(24.5), W, scaleR(10.0));
     ctx.fillStyle = '#3daed0';
-    ctx.fillRect(0, toY(32.5), W, H);
+    ctx.fillRect(0, toY(32.5), W, H * 2);
+
+    // 1b-2. v14.0 Outer Pirate Treasure Island!
+    ctx.fillStyle = '#ecd7a4';
+    ctx.beginPath();
+    ctx.arc(toX(OUTER_ISLAND.x), toY(OUTER_ISLAND.z), scaleR(OUTER_ISLAND.radius + 1.5), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#63a355';
+    ctx.beginPath();
+    ctx.arc(toX(OUTER_ISLAND.x), toY(OUTER_ISLAND.z), scaleR(OUTER_ISLAND.radius - 4.5), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#a57146';
+    ctx.fillRect(toX(-2.5), toY(94.5), scaleR(5.0), scaleR(8.0));
 
     // 1c. Ocean Fishing Pier & Red Coastal Lighthouse
     ctx.fillStyle = '#a57146';
@@ -2888,17 +3158,43 @@ export class Scene3DRenderer {
     ctx.fillRect(toX(-5.0), toY(41.2), scaleR(7.0), scaleR(3.6));
     ctx.fillStyle = '#d44438';
     ctx.beginPath();
-    ctx.arc(toX(-18.5), toY(31.8), 5.5, 0, Math.PI * 2);
+    ctx.arc(toX(-18.5), toY(31.8), 5.0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#fff9ec';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.5;
     ctx.stroke();
+
+    // 1d. v14.0 Drivable Vehicles (Cyan Boat & Gold Car) + Hostile Enemies (Red Dots)
+    ctx.fillStyle = '#38e4ff';
+    ctx.beginPath();
+    ctx.arc(toX(this.vehicles.boat.x), toY(this.vehicles.boat.z), 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0f3f52';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffd659';
+    ctx.fillRect(toX(this.vehicles.car.x) - 3.2, toY(this.vehicles.car.z) - 3.2, 6.4, 6.4);
+    ctx.strokeStyle = '#5c3c0e';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(toX(this.vehicles.car.x) - 3.2, toY(this.vehicles.car.z) - 3.2, 6.4, 6.4);
+
+    for (const en of this.enemies.getPositions()) {
+      if (en.dead) continue;
+      ctx.fillStyle = en.kind === 'skeleton' ? '#ff2a55' : '#ff6b4a';
+      ctx.beginPath();
+      ctx.arc(toX(en.x), toY(en.z), en.kind === 'skeleton' ? 4.4 : 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff5f5';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
 
     // Soft forest border ring on northern/side perimeter
     ctx.strokeStyle = '#5e8f58';
     ctx.lineWidth = 11;
     ctx.beginPath();
-    ctx.arc(cx, cy, W * 0.47, Math.PI * 0.88, Math.PI * 2.12);
+    ctx.arc(cx, toY(0), scaleR(MAX_ISLAND_RADIUS + 4), Math.PI * 0.88, Math.PI * 2.12);
     ctx.stroke();
 
     // 2. Eastern stream & lotus pond

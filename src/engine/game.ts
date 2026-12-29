@@ -943,6 +943,31 @@ export class GameEngine {
     return 1 + this.getEquipmentLevel('sprint_boots') * 0.1;
   }
 
+  public getBoatEngineLevel(): number {
+    return this.getEquipmentLevel('boat_engine');
+  }
+
+  public getArmorVestLevel(): number {
+    return this.getEquipmentLevel('armor_vest');
+  }
+
+  public getMaxPlayerHp(): number {
+    return 100 + this.getArmorVestLevel() * 40;
+  }
+
+  public recordEnemyKill(name: string, coins: number, hearts: number): void {
+    this.audio.unlock();
+    this.state.totalTargetsHit += 1;
+    this.state.totalTargetsDestroyed += 1;
+    this.addCoins(coins);
+    if (hearts > 0) this.addHearts(hearts);
+    this.audio.playCoin();
+    this.audio.playSparkle();
+    this.pushToast('⚔️', `击败敌人：${name}！`, `缴获战利品 +${coins} 🪙 +${hearts} 💛`);
+    this.saveNow();
+    this.notify();
+  }
+
   public buyOrUpgradeEquipment(id: EquipmentId): boolean {
     const def = getEquipmentDef(id);
     const curLv = this.getEquipmentLevel(id);

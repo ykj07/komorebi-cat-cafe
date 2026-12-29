@@ -75,6 +75,16 @@
                 <div class="cozy-bar-fill" id="cozy-bar-fill"></div>
               </div>
             </div>
+
+            <div class="hp-meter-box" id="player-hp-pill" title="玩家生命值：击败海盗与骷髅时注意血量，脱战自动恢复；商店可买防护甲">
+              <div class="hp-meter-head">
+                <span>❤️ 生命</span>
+                <span id="player-hp-val">100/100</span>
+              </div>
+              <div class="hp-bar-track">
+                <div class="hp-bar-fill" id="player-hp-fill" style="width: 100%"></div>
+              </div>
+            </div>
           </div>
 
           <div class="audio-group">
@@ -110,11 +120,11 @@
         <div
           id="valley-minimap"
           class="valley-minimap"
-          title="山谷小地图：点击任意地点可自动漫步前往（橘点=猫咪，金点=可互动地标）"
+          title="山谷与海岛小地图：青点=快艇，金块=越野车，红点=敌人，点击可自动漫步"
         >
           <canvas id="minimap-canvas" width="240" height="240"></canvas>
           <span class="minimap-compass">N</span>
-          <span class="minimap-caption">山谷导览</span>
+          <span class="minimap-caption">海岛海图</span>
         </div>
 
         <div
@@ -145,6 +155,16 @@
         </button>
 
         <div class="camera-controls-stack">
+          <button
+            id="btn-vehicle"
+            type="button"
+            class="camera-fab"
+            title="登上/离开渔力快艇或海岛越野车（快捷键 B）；南岸按 B 一键登船出海！"
+          >
+            <span id="btn-vehicle-icon">🚤</span>
+            <span id="btn-vehicle-label">载具/出海 (B)</span>
+          </button>
+
           <button
             id="btn-wave"
             type="button"

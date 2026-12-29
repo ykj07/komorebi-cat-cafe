@@ -147,28 +147,30 @@ export function buildOceanCoast(): OceanCoastRig {
     group.add(dune);
   }
 
-  // 2. Vast Animated Sparkling Turquoise-Cobalt Ocean (z ∈ [32.6, 130])
+  // 2. Vast Animated Sparkling Turquoise-Cobalt Open Ocean (z ∈ [25, 305] for v14.0 sailing!)
+  oceanTex.repeat.set(42, 28);
+  oceanBump.repeat.set(44, 30);
   const oceanBed = new THREE.Mesh(
-    new THREE.PlaneGeometry(240, 110),
-    matte('#1d5e7a', 0.95),
+    new THREE.PlaneGeometry(440, 280),
+    matte('#154f6b', 0.95),
   );
   oceanBed.rotation.x = -Math.PI / 2;
-  oceanBed.position.set(0, -0.25, 86);
+  oceanBed.position.set(0, -0.28, 165);
   group.add(oceanBed);
 
   const oceanMat = new THREE.MeshStandardMaterial({
     map: oceanTex,
     bumpMap: oceanBump,
     bumpScale: 0.14,
-    color: '#3eb6d4',
+    color: '#32add0',
     roughness: 0.18,
-    metalness: 0.22,
+    metalness: 0.24,
     transparent: true,
     opacity: 0.9,
   });
-  const oceanSurf = new THREE.Mesh(new THREE.PlaneGeometry(240, 108), oceanMat);
+  const oceanSurf = new THREE.Mesh(new THREE.PlaneGeometry(440, 280), oceanMat);
   oceanSurf.rotation.x = -Math.PI / 2;
-  oceanSurf.position.set(0, 0.055, 86.2);
+  oceanSurf.position.set(0, 0.055, 165);
   oceanSurf.receiveShadow = true;
   group.add(oceanSurf);
 
@@ -502,18 +504,24 @@ export function buildOceanCoast(): OceanCoastRig {
       });
   }
 
-  // 7. v13.0 《渔力全开》 Golden Boiling Fish-School Rings & Leaping Ocean Fish Arcs!
+  // 7. v13.0–v14.0 《渔力全开》 Golden Boiling Fish-School Rings (Near Pier + Open Sea + Outer Island!)
   const fishSchoolRings: Array<{ mesh: THREE.Mesh; phase: number }> = [];
   const schoolCoords: Array<[number, number]> = [
     [-1.5, 47.6],
     [5.8, 45.2],
     [-9.5, 44.5],
+    // v14.0 Open-Sea & Deep-Sea Golden Fish Schools!
+    [-18.0, 74.0],
+    [22.0, 82.0],
+    [-26.0, 122.0],
+    [26.5, 126.0],
+    [0.0, 152.0],
   ];
   for (let s = 0; s < schoolCoords.length; s++) {
     const [sx, sz] = schoolCoords[s];
     for (let k = 0; k < 2; k++) {
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.95, 1.32, 24),
+        new THREE.RingGeometry(0.95, 1.38, 24),
         new THREE.MeshBasicMaterial({
           color: k === 0 ? '#ffe169' : '#aef6ff',
           side: THREE.DoubleSide,
@@ -528,6 +536,135 @@ export function buildOceanCoast(): OceanCoastRig {
       fishSchoolRings.push({ mesh: ring, phase: s * 1.4 + k * Math.PI });
     }
   }
+
+  // 8. v14.0 Outer Pirate Treasure Island (海盗宝藏岛 · 深海鱼王礁) at (0, 122), radius 23
+  const outerIsland = new THREE.Group();
+  outerIsland.position.set(0, 0, 122);
+
+  // Sandy island base + raised lush tropical grass hill
+  const islandSand = new THREE.Mesh(
+    new THREE.CylinderGeometry(22.4, 24.8, 0.55, 32),
+    new THREE.MeshStandardMaterial({ map: sandTex, color: '#f3ddaa', roughness: 0.94 }),
+  );
+  islandSand.position.y = 0.05;
+  islandSand.receiveShadow = true;
+  outerIsland.add(islandSand);
+
+  const islandGrass = new THREE.Mesh(
+    new THREE.CylinderGeometry(16.2, 18.8, 0.52, 28),
+    matte('#63a355', 0.9),
+  );
+  islandGrass.position.y = 0.36;
+  islandGrass.receiveShadow = true;
+  outerIsland.add(islandGrass);
+
+  // North Wooden Landing Jetty (facing main island at local z ∈ [-27.5, -19.5] => world z ∈ [94.5, 102.5])
+  const jettyDeck = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.24, 8.2), woodMat);
+  jettyDeck.position.set(0, 0.36, -23.5);
+  outerIsland.add(jettyDeck);
+  for (const jz of [-27.0, -23.5, -20.2]) {
+    for (const side of [-2.2, 2.2]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 1.35, 8), darkTimberMat);
+      post.position.set(side, 0.22, jz);
+      outerIsland.add(post);
+    }
+  }
+  // Warm docking beacon lantern on the jetty
+  const jettyLampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.6, 8), darkTimberMat);
+  jettyLampPost.position.set(2.2, 1.5, -26.8);
+  outerIsland.add(jettyLampPost);
+  const jettyBulbMat = new THREE.MeshStandardMaterial({
+    color: '#ffe9a8',
+    emissive: '#ffaa33',
+    emissiveIntensity: 0.9,
+    roughness: 0.3,
+  });
+  warmLampMats.push(jettyBulbMat);
+  const jettyBulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), jettyBulbMat);
+  jettyBulb.position.set(2.2, 2.85, -26.8);
+  outerIsland.add(jettyBulb);
+
+  // 6 Tropical Palm Trees around Outer Island
+  const outerPalms: Array<[number, number, number]> = [
+    [-12.5, -8.5, 11],
+    [13.2, -6.0, 12],
+    [-14.0, 9.5, 13],
+    [12.0, 11.5, 14],
+    [-4.5, 14.5, 15],
+    [6.5, -13.2, 16],
+  ];
+  for (const [px, pz, seed] of outerPalms) {
+    const p = buildCoastalPalm(seed);
+    p.position.set(px, 0.45, pz);
+    outerIsland.add(p);
+  }
+
+  // Pirate Treasure Chest & Jolly Flag Landmark at center-south (0, 0.62, 5.5)
+  const chestGroup = new THREE.Group();
+  chestGroup.position.set(0, 0.62, 5.5);
+  const chestBody = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.82, 0.95), matte('#7a4b25', 0.78));
+  chestBody.position.y = 0.41;
+  chestGroup.add(chestBody);
+  const chestGold = new THREE.Mesh(
+    new THREE.BoxGeometry(1.32, 0.28, 0.78),
+    new THREE.MeshStandardMaterial({
+      color: '#ffd64d',
+      emissive: '#ffaa00',
+      emissiveIntensity: 0.45,
+      metalness: 0.75,
+      roughness: 0.25,
+    }),
+  );
+  chestGold.position.y = 0.85;
+  chestGroup.add(chestGold);
+  const chestLid = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.24, 0.98), matte('#6b3f1e', 0.8));
+  chestLid.position.set(0, 1.05, -0.35);
+  chestLid.rotation.x = -0.68;
+  chestGroup.add(chestLid);
+  outerIsland.add(chestGroup);
+
+  // Tall Pirate Flag Pole visible from the main island shore!
+  const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 8.8, 8), darkTimberMat);
+  flagPole.position.set(2.4, 4.8, 5.2);
+  outerIsland.add(flagPole);
+  const flagCloth = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 1.5, 0.08),
+    matte('#222632', 0.85),
+  );
+  flagCloth.position.set(3.75, 8.2, 5.2);
+  outerIsland.add(flagCloth);
+  const flagEmblem = new THREE.Mesh(
+    new THREE.SphereGeometry(0.36, 10, 8),
+    matte('#fff2d6', 0.7),
+  );
+  flagEmblem.scale.set(1, 1.15, 0.35);
+  flagEmblem.position.set(3.75, 8.25, 5.26);
+  outerIsland.add(flagEmblem);
+
+  // Rugged rock boulders on outer island flanks
+  const outerRockPositions: Array<[number, number, number]> = [
+    [-16.5, 1.5, 2.9],
+    [16.8, 3.2, 2.6],
+    [0.5, 16.5, 3.3],
+  ];
+  for (const [rx, rz, sz] of outerRockPositions) {
+    void instantiateNormalizedGLB('rock_hd.glb', {
+      targetMaxDim: sz,
+      groundAtZero: true,
+      centerXZ: true,
+      castShadow: true,
+      receiveShadow: true,
+    })
+      .then((inst) => {
+        inst.root.position.set(rx, 0.15, rz);
+        inst.root.rotation.y = rx * 0.7;
+        outerIsland.add(inst.root);
+      })
+      .catch(() => {});
+  }
+
+  enableShadows(outerIsland, true, true);
+  group.add(outerIsland);
 
   return {
     group,

@@ -17,6 +17,27 @@ export interface CircleObstacle {
 /** Expanded v12.0 sunlit mega-island walkable radius (4x original valley!) */
 export const MAX_ISLAND_RADIUS = 74.0;
 
+/** v14.0 Outer Pirate Treasure Island (海盗宝藏岛 · 深海鱼王礁) reachable by boat! */
+export const OUTER_ISLAND = {
+  x: 0,
+  z: 122,
+  radius: 22.0,
+  jettyMinX: -2.6,
+  jettyMaxX: 2.6,
+  jettyMinZ: 94.5,
+  jettyMaxZ: 102.5,
+} as const;
+
+export function isOnOuterIsland(x: number, z: number, margin = 2.0): boolean {
+  const onMainLand = Math.hypot(x - OUTER_ISLAND.x, z - OUTER_ISLAND.z) <= OUTER_ISLAND.radius + margin;
+  const onJetty =
+    x >= OUTER_ISLAND.jettyMinX - 0.8 &&
+    x <= OUTER_ISLAND.jettyMaxX + 0.8 &&
+    z >= OUTER_ISLAND.jettyMinZ - 0.8 &&
+    z <= OUTER_ISLAND.jettyMaxZ + 1.5;
+  return onMainLand || onJetty;
+}
+
 /** Single source of truth for the walkable arched wooden footbridge over the eastern stream */
 export const BRIDGE_CONFIG = {
   centerX: 18.9,
@@ -44,9 +65,25 @@ export function isOnBridge(x: number, z: number, marginX = 0.25): boolean {
 /**
  * Smooth ground elevation query used by the playable avatar, FPV eye-height,
  * and walking destination marker so characters walk smoothly over the patio,
- * the arched wooden bridge, the northern gazebo stone deck, and the lakeside pier.
+ * the arched wooden bridge, the northern gazebo stone deck, the lakeside pier,
+ * and the v14.0 Outer Pirate Island!
  */
 export function getGroundHeight(x: number, z: number): number {
+  // 0. v14.0 Outer Pirate Island & North Wooden Jetty
+  if (
+    x >= OUTER_ISLAND.jettyMinX &&
+    x <= OUTER_ISLAND.jettyMaxX &&
+    z >= OUTER_ISLAND.jettyMinZ &&
+    z <= OUTER_ISLAND.jettyMaxZ
+  ) {
+    return 0.48;
+  }
+  const dOuter = Math.hypot(x - OUTER_ISLAND.x, z - OUTER_ISLAND.z);
+  if (dOuter <= OUTER_ISLAND.radius + 1.2) {
+    const t = Math.max(0, 1 - dOuter / (OUTER_ISLAND.radius + 1.2));
+    return 0.14 + t * 0.48;
+  }
+
   // 1. Walkable arched wooden footbridge over eastern stream
   if (isOnBridge(x, z, 0.2)) {
     return getBridgeDeckHeight(x);
@@ -293,6 +330,30 @@ export function resolveWorldCollision(
       }
     }
 
+    // v14.0 Outer Pirate Island walking bounds (z > 82 means player is on Outer Island!)
+    if (rz > 82.0) {
+      const onOuterJetty =
+        rx >= OUTER_ISLAND.jettyMinX - 0.1 &&
+        rx <= OUTER_ISLAND.jettyMaxX + 0.1 &&
+        rz >= OUTER_ISLAND.jettyMinZ &&
+        rz <= OUTER_ISLAND.jettyMaxZ + 1.5;
+      if (onOuterJetty) {
+        rx = Math.max(OUTER_ISLAND.jettyMinX + 0.3, Math.min(OUTER_ISLAND.jettyMaxX - 0.3, rx));
+        rz = Math.max(OUTER_ISLAND.jettyMinZ + 0.3, rz);
+      } else {
+        const dxO = rx - OUTER_ISLAND.x;
+        const dzO = rz - OUTER_ISLAND.z;
+        const distO = Math.hypot(dxO, dzO);
+        const maxR = OUTER_ISLAND.radius - radius;
+        if (distO > maxR) {
+          const s = maxR / (distO || 1);
+          rx = OUTER_ISLAND.x + dxO * s;
+          rz = OUTER_ISLAND.z + dzO * s;
+        }
+      }
+      continue;
+    }
+
     // Southern Ocean & Walkable Ocean Fishing Pier corridor (x = -1.5, z ∈ [28, 44.3])
     const onOceanPierApproach = rx >= -3.65 && rx <= 0.65 && rz > 31.2;
     const onOceanPierHead = rx >= -4.85 && rx <= 1.85 && rz >= 41.15;
@@ -315,6 +376,44 @@ export function resolveWorldCollision(
         rz *= s;
       }
     }
+  }
+
+  return { x: rx, z: rz };
+}
+
+/**
+ * v14.0 Ocean navigation collision for the drivable Fishing Motorboat!
+ * Keeps the boat in open water (z ∈ [36, 195], x ∈ [-125, 125]), sliding smoothly
+ * around the Main Fishing Pier, Lighthouse cliff, and Outer Pirate Island.
+ */
+export function resolveBoatCollision(x: number, z: number): { x: number; z: number } {
+  let rx = Math.max(-125, Math.min(125, x));
+  let rz = Math.max(36.2, Math.min(195, z));
+
+  // Main Fishing Pier AABB exclusion (x ∈ [-6.4, 3.3], z ∈ [28, 45.8])
+  const pMinX = -6.4;
+  const pMaxX = 3.3;
+  const pMinZ = 28.0;
+  const pMaxZ = 45.8;
+  if (rx > pMinX && rx < pMaxX && rz > pMinZ && rz < pMaxZ) {
+    const dLeft = rx - pMinX;
+    const dRight = pMaxX - rx;
+    const dBottom = pMaxZ - rz;
+    const m = Math.min(dLeft, dRight, dBottom);
+    if (m === dLeft) rx = pMinX;
+    else if (m === dRight) rx = pMaxX;
+    else rz = pMaxZ;
+  }
+
+  // Outer Pirate Island solid circular shore (radius 25.0)
+  const dxO = rx - OUTER_ISLAND.x;
+  const dzO = rz - OUTER_ISLAND.z;
+  const distO = Math.hypot(dxO, dzO);
+  const minBoatR = OUTER_ISLAND.radius + 3.4;
+  if (distO < minBoatR) {
+    const s = minBoatR / (distO || 1);
+    rx = OUTER_ISLAND.x + dxO * s;
+    rz = OUTER_ISLAND.z + dzO * s;
   }
 
   return { x: rx, z: rz };

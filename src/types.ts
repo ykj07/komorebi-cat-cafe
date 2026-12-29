@@ -10,7 +10,9 @@ export type GearPassiveId =
   | 'pro_rod'
   | 'hollow_ammo'
   | 'golden_bait'
-  | 'sonar_radar';
+  | 'sonar_radar'
+  | 'boat_engine'
+  | 'armor_vest';
 
 export type EquipmentId = FirearmId | GearPassiveId;
 

@@ -193,6 +193,28 @@ export const EQUIPMENT_CATALOG: EquipmentDef[] = [
     upgradeBaseCost: 175,
     maxLevel: 3,
   },
+  {
+    id: 'boat_engine',
+    kind: 'passive',
+    name: '船只涡轮引擎',
+    icon: '🚤',
+    tag: '出海航速 +30%/级 · 越野提速',
+    description: '《渔力全开》核心载具改装！升级快艇涡轮与海岛越野车马力，极速破浪远航宝藏岛。',
+    unlockCost: 130,
+    upgradeBaseCost: 145,
+    maxLevel: 3,
+  },
+  {
+    id: 'armor_vest',
+    kind: 'passive',
+    name: '海岛战术防护甲',
+    icon: '🛡️',
+    tag: '生命上限 +40/级 · 战斗减伤',
+    description: '迎战海盗与重甲骷髅必备！每级增加 40 点最大生命值并减少 12% 敌人近战伤害。',
+    unlockCost: 120,
+    upgradeBaseCost: 135,
+    maxLevel: 3,
+  },
 ];
 
 export const FIREARM_IDS: FirearmId[] = ['sniper', 'rifle', 'pistol', 'shotgun', 'smg'];
@@ -241,6 +263,8 @@ export function isGearPassiveId(id: string): id is GearPassiveId {
     id === 'pro_rod' ||
     id === 'hollow_ammo' ||
     id === 'golden_bait' ||
-    id === 'sonar_radar'
+    id === 'sonar_radar' ||
+    id === 'boat_engine' ||
+    id === 'armor_vest'
   );
 }
