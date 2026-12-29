@@ -703,23 +703,186 @@ button {
 
 .tab-nav {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  padding: 12px 14px 10px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 10px 10px 8px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-warm);
 }
 
 .tab-btn {
   position: relative;
-  padding: 8px 6px;
+  padding: 7px 3px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 600;
+  white-space: nowrap;
   transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+/* === Cozy Pond Fishing Mini-Game Overlay === */
+.fishing-modal {
+  position: absolute;
+  left: 50%;
+  bottom: 50px;
+  transform: translateX(-50%);
+  width: min(352px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: hsla(40, 68%, 98%, 0.94);
+  border: 2px solid hsla(22, 58%, 48%, 0.36);
+  box-shadow: 0 14px 36px hsla(24, 42%, 14%, 0.28);
+  backdrop-filter: blur(10px);
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fishing-modal[hidden] {
+  display: none;
+}
+
+.fishing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fishing-head strong {
+  font-family: var(--font-serif);
+  font-size: 0.98rem;
+  color: var(--ink-primary);
+}
+
+.fishing-status {
+  margin: 0;
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  text-align: center;
+}
+
+.fishing-status small {
+  color: var(--accent-terracotta);
+  font-weight: 600;
+}
+
+.fishing-track-wrap[hidden] {
+  display: none;
+}
+
+.fishing-track {
+  position: relative;
+  width: 100%;
+  height: 28px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #dce8ee, #c2dce8, #dce8ee);
+  border: 1.5px solid hsla(200, 38%, 45%, 0.35);
+  overflow: hidden;
+}
+
+.fishing-sweet-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: hsla(136, 48%, 52%, 0.52);
+  border-left: 2px solid hsla(136, 46%, 36%, 0.7);
+  border-right: 2px solid hsla(136, 46%, 36%, 0.7);
+}
+
+.fishing-perfect-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: hsla(42, 92%, 55%, 0.75);
+}
+
+.fishing-cursor {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 1.15rem;
+  filter: drop-shadow(0 1px 2px rgba(28, 18, 10, 0.35));
+  pointer-events: none;
+  will-change: left;
+}
+
+/* === Special Kitchen Pantry Grid === */
+.pantry-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.pantry-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-warm);
+  text-align: center;
+}
+
+.pantry-chip span {
+  font-size: 1.18rem;
+  line-height: 1;
+}
+
+.pantry-chip strong {
+  font-size: 0.84rem;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pantry-chip small {
+  font-size: 0.64rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.active-buff-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, hsl(40, 82%, 92%), hsl(26, 78%, 90%));
+  border: 1.5px solid hsla(26, 68%, 48%, 0.42);
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.rarity-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.rarity-pill.is-common {
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+}
+
+.rarity-pill.is-rare {
+  background: hsl(204, 72%, 90%);
+  color: hsl(208, 62%, 34%);
+}
+
+.rarity-pill.is-legend {
+  background: var(--accent-amber-soft);
+  color: hsl(32, 82%, 36%);
 }
 
 .tab-btn:hover {

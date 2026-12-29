@@ -9,16 +9,20 @@ import {
 } from '../data/extras.ts';
 import { RECIPES, getRecipeById } from '../data/recipes.ts';
 import { UPGRADES, getUpgradeById } from '../data/upgrades.ts';
+import { FORAGE_DEFS, getFishById, SPECIAL_BREWS } from '../data/valleyGameplay.ts';
 import type {
   AmbientCollectible,
   CatAccessoryId,
   CatEntity,
   CropType,
+  FishId,
   FloatingText,
+  ForageKind,
   GameSaveState,
   OfflineRewardReport,
   Particle,
   QuestKind,
+  SpecialBrewId,
   SpecialGuestEntity,
   SpecialGuestId,
   TimePhase,
@@ -256,6 +260,18 @@ export class GameEngine {
     }
     if (this.state.criticRushRemaining > 0) {
       mult *= 2.0;
+    }
+    // v7.0 Fish Codex permanent collection bonus (+8% per unique species)
+    const uniqueFish = this.getUniqueFishCount();
+    if (uniqueFish > 0) {
+      mult *= 1 + uniqueFish * 0.08;
+    }
+    // v7.0 Active Signature Special Brew fever buff
+    if (this.state.specialBuffRemaining > 0 && this.state.specialBuffId) {
+      if (this.state.specialBuffId === 'truffle_latte') mult *= 2.0;
+      else if (this.state.specialBuffId === 'honey_coldbrew') mult *= 2.2;
+      else if (this.state.specialBuffId === 'golden_cat_feast') mult *= 2.4;
+      else if (this.state.specialBuffId === 'berry_souffle') mult *= 1.4;
     }
     return mult;
   }
@@ -725,6 +741,125 @@ export class GameEngine {
     return true;
   }
 
+  public getUniqueFishCount(): number {
+    return Object.values(this.state.fishCaught).filter((n) => n > 0).length;
+  }
+
+  public getCraftableSpecialCount(): number {
+    return SPECIAL_BREWS.filter((b) => this.canCraftSpecial(b.id)).length;
+  }
+
+  public collectForageItem(kind: ForageKind): { coins: number; hearts: number } {
+    this.audio.unlock();
+    const def = FORAGE_DEFS[kind];
+    this.state.inventory[kind] = (this.state.inventory[kind] ?? 0) + 1;
+    this.state.totalForaged += 1;
+
+    const coins = kind === 'pinecone' ? 18 : kind === 'honeycomb' ? 12 : 8;
+    const hearts = kind === 'pinecone' ? 3 : 1;
+    this.addCoins(coins);
+    this.addHearts(hearts);
+    this.addCozyMeter(6);
+    this.advanceQuest('collect', 1);
+    this.audio.playSparkle();
+    this.pushToast(
+      def.icon,
+      `采到 ${def.name} ×1`,
+      `已入袋（共 ${this.state.inventory[kind]} 份，可去「手账 → 特调厨房」合成）· +${coins}🪙 +${hearts}💖`,
+    );
+    this.notify();
+    return { coins, hearts };
+  }
+
+  public recordFishCatch(
+    fishId: FishId,
+    perfect: boolean,
+  ): { coins: number; hearts: number; isNew: boolean } {
+    this.audio.unlock();
+    const def = getFishById(fishId);
+    const prev = this.state.fishCaught[fishId] ?? 0;
+    const isNew = prev === 0;
+    this.state.fishCaught[fishId] = prev + 1;
+    this.state.fishStock += 1;
+    this.state.totalFishCaught += 1;
+
+    const perfMult = perfect ? 1.35 : 1.0;
+    const coins = Math.round(def.coinReward * perfMult * Math.max(1, this.getGlobalMultiplier() * 0.45));
+    const hearts = Math.round(def.heartReward * (perfect ? 1.5 : 1));
+    this.addCoins(coins);
+    this.addHearts(hearts);
+    this.addCozyMeter(perfect ? 16 : 11);
+    this.audio.playSpecialGuest();
+
+    this.pushToast(
+      def.icon,
+      isNew ? `🎣 新图鉴解锁：${def.name}！` : `🎣 钓到 ${def.name}${perfect ? '（完美收杆！）' : ''}`,
+      isNew
+        ? `永久全店收益 +8%！+${coins} 🪙 · +${hearts} 💖`
+        : `鲜鱼库存 +1（可烹制猫猫盛宴）· +${coins} 🪙 · +${hearts} 💖`,
+    );
+    this.saveNow();
+    this.notify();
+    return { coins, hearts, isNew };
+  }
+
+  public canCraftSpecial(id: SpecialBrewId): boolean {
+    const def = SPECIAL_BREWS.find((b) => b.id === id);
+    if (!def) return false;
+    if (this.state.fishStock < def.fishCost) return false;
+    for (const [k, need] of Object.entries(def.ingredients) as Array<[ForageKind, number]>) {
+      if ((this.state.inventory[k] ?? 0) < need) return false;
+    }
+    return true;
+  }
+
+  public craftSpecialBrew(id: SpecialBrewId): boolean {
+    const def = SPECIAL_BREWS.find((b) => b.id === id);
+    if (!def || !this.canCraftSpecial(id)) return false;
+
+    this.audio.unlock();
+    this.state.fishStock -= def.fishCost;
+    for (const [k, need] of Object.entries(def.ingredients) as Array<[ForageKind, number]>) {
+      this.state.inventory[k] = Math.max(0, (this.state.inventory[k] ?? 0) - need);
+    }
+
+    this.state.totalSpecialsBrewed += 1;
+    this.state.specialBuffId = id;
+    this.state.specialBuffRemaining = def.durationSec;
+    this.counterBounce = 1;
+    this.audio.playCozyRush();
+
+    // Instant signature side-effects!
+    if (id === 'berry_souffle') {
+      for (const p of this.state.plots) {
+        if (p.unlocked) {
+          p.progress = 1;
+          p.waterBoost = 15;
+          p.squash = 0.35;
+        }
+      }
+    } else if (id === 'golden_cat_feast') {
+      for (const cat of this.cats) {
+        this.addCatXp(cat.id, 18);
+        cat.state = 'happy';
+        cat.stateTimer = 3.6;
+        cat.bounceY = 18;
+        cat.squash = 0.36;
+        cat.speechText = '鲜鱼盛宴太幸福啦喵！！🐟✨';
+        cat.speechTimer = 4.0;
+      }
+    } else if (id === 'honey_coldbrew') {
+      this.addCozyMeter(35);
+    } else if (id === 'truffle_latte') {
+      this.addHearts(4);
+    }
+
+    this.pushToast(def.icon, `招牌特调出炉：${def.name}！`, def.buffLabel);
+    this.saveNow();
+    this.notify();
+    return true;
+  }
+
   public handleWorldClick(wx: number, wy: number): void {
     this.audio.unlock();
 
@@ -1078,6 +1213,12 @@ export class GameEngine {
     if (this.state.criticRushRemaining > 0) {
       this.state.criticRushRemaining = Math.max(0, this.state.criticRushRemaining - safeDt);
     }
+    if (this.state.specialBuffRemaining > 0) {
+      this.state.specialBuffRemaining = Math.max(0, this.state.specialBuffRemaining - safeDt);
+      if (this.state.specialBuffRemaining <= 0) {
+        this.state.specialBuffId = null;
+      }
+    }
     if (this.photoFlash > 0) {
       this.photoFlash = Math.max(0, this.photoFlash - safeDt * 2.8);
     }
@@ -1113,8 +1254,10 @@ export class GameEngine {
       }
     }
 
+    const souffleMult =
+      this.state.specialBuffRemaining > 0 && this.state.specialBuffId === 'berry_souffle' ? 2.8 : 1;
     const baseGrowth =
-      0.068 * (this.hasUpgrade('garden_watering') ? 1.45 : 1) * (isRainy ? 1.6 : 1);
+      0.068 * (this.hasUpgrade('garden_watering') ? 1.45 : 1) * (isRainy ? 1.6 : 1) * souffleMult;
     for (const plot of this.state.plots) {
       if (plot.squash && plot.squash > 0) {
         plot.squash = Math.max(0, plot.squash - safeDt * 2.2);

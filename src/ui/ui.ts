@@ -3,10 +3,11 @@ import { CATS } from '../data/cats.ts';
 import { CAT_ACCESSORIES, POSTCARDS, WEATHER_META } from '../data/extras.ts';
 import { RECIPES } from '../data/recipes.ts';
 import { BRANCH_META, UPGRADES, getUpgradeById } from '../data/upgrades.ts';
+import { FISH_DEFS, FORAGE_DEFS, FORAGE_LIST, SPECIAL_BREWS } from '../data/valleyGameplay.ts';
 import { GameEngine } from '../engine/game.ts';
-import type { BranchId, CatAccessoryId, TimePhase } from '../types.ts';
+import type { BranchId, CatAccessoryId, ForageKind, SpecialBrewId, TimePhase } from '../types.ts';
 
-type TabId = 'tree' | 'codex' | 'goals' | 'save';
+type TabId = 'tree' | 'kitchen' | 'codex' | 'goals' | 'save';
 
 const PHASE_LABELS: Record<TimePhase, { icon: string; name: string }> = {
   morning: { icon: '🌅', name: '清晨' },
@@ -59,6 +60,7 @@ export class UIController {
   private journalBackdrop: HTMLElement;
   private isDrawerOpen = false;
   private badgeTree: HTMLElement;
+  private badgeKitchen: HTMLElement;
   private badgeGoals: HTMLElement;
   private panelBody: HTMLElement;
   private toastContainer: HTMLElement;
@@ -86,6 +88,7 @@ export class UIController {
     this.journalDrawer = this.mustGet('journal-drawer');
     this.journalBackdrop = this.mustGet('journal-backdrop');
     this.badgeTree = this.mustGet('badge-tree');
+    this.badgeKitchen = this.mustGet('badge-kitchen');
     this.badgeGoals = this.mustGet('badge-goals');
     this.panelBody = this.mustGet('panel-body');
     this.toastContainer = this.mustGet('toast-container');
@@ -236,6 +239,12 @@ export class UIController {
       } else if (action === 'buy-upgrade') {
         const id = actionEl.dataset.id;
         if (id) this.engine.buyUpgrade(id);
+      } else if (action === 'craft-special') {
+        const id = actionEl.dataset.id as SpecialBrewId | undefined;
+        if (id) {
+          this.engine.craftSpecialBrew(id);
+          this.renderActivePanel(true);
+        }
       } else if (action === 'pet-cat') {
         const id = actionEl.dataset.id;
         if (id) this.engine.petCatById(id);
@@ -336,7 +345,13 @@ export class UIController {
     this.weatherLabel.textContent =
       s.settings.lockedWeather === 'auto' ? wShort : `${wShort}·定`;
 
-    if (s.criticRushRemaining > 0) {
+    if (s.specialBuffRemaining > 0 && s.specialBuffId) {
+      const sp = SPECIAL_BREWS.find((b) => b.id === s.specialBuffId);
+      this.cozyBox.classList.add('is-rush');
+      this.cozyLabel.textContent = `${sp?.icon ?? '✨'} ${sp?.name ?? '招牌特调'}`;
+      this.cozyVal.textContent = `${Math.ceil(s.specialBuffRemaining)}s`;
+      this.cozyFill.style.width = `${(s.specialBuffRemaining / (sp?.durationSec ?? 40)) * 100}%`;
+    } else if (s.criticRushRemaining > 0) {
       this.cozyBox.classList.add('is-rush');
       this.cozyLabel.textContent = '⭐ 口碑双倍';
       this.cozyVal.textContent = `${Math.ceil(s.criticRushRemaining)}s`;
@@ -360,11 +375,15 @@ export class UIController {
     this.badgeTree.hidden = availUpgrades === 0;
     this.badgeTree.textContent = String(availUpgrades);
 
+    const craftableSpecials = this.engine.getCraftableSpecialCount();
+    this.badgeKitchen.hidden = craftableSpecials === 0;
+    this.badgeKitchen.textContent = String(craftableSpecials);
+
     const claimableGoals = this.engine.getClaimableGoalsBadgeCount();
     this.badgeGoals.hidden = claimableGoals === 0;
     this.badgeGoals.textContent = String(claimableGoals);
 
-    const totalPending = availUpgrades + claimableGoals;
+    const totalPending = availUpgrades + craftableSpecials + claimableGoals;
     this.badgeJournalTotal.hidden = totalPending === 0;
     this.badgeJournalTotal.textContent = String(totalPending);
   }
@@ -397,6 +416,7 @@ export class UIController {
     const s = this.engine.state;
     const questSig = s.activeQuests.map((q) => `${q.uid}:${q.progress}`).join(',');
     const catSig = Object.values(s.catLevels).join(',') + '|' + Object.values(s.catAccessories).join(',');
+    const invSig = `${s.inventory.truffle},${s.inventory.blueberry},${s.inventory.honeycomb},${s.inventory.pinecone},${s.fishStock},${s.totalFishCaught},${Math.ceil(s.specialBuffRemaining)}`;
     const fp = [
       this.activeTab,
       this.activeBranch,
@@ -413,6 +433,7 @@ export class UIController {
       s.stats.totalHarvests,
       questSig,
       catSig,
+      invSig,
       JSON.stringify(s.catCustomNames),
     ].join('|');
 
@@ -421,6 +442,8 @@ export class UIController {
 
     if (this.activeTab === 'tree') {
       this.panelBody.innerHTML = this.buildTreeHtml();
+    } else if (this.activeTab === 'kitchen') {
+      this.panelBody.innerHTML = this.buildKitchenHtml();
     } else if (this.activeTab === 'codex') {
       this.panelBody.innerHTML = this.buildCodexHtml();
     } else if (this.activeTab === 'goals') {
@@ -696,14 +719,121 @@ export class UIController {
     }).join('');
 
     const catBonusPct = Math.round((this.engine.getCatBonusMultiplier() - 1) * 100);
+    const uniqueFish = this.engine.getUniqueFishCount();
+    const fishBonusPct = uniqueFish * 8;
+
+    const fishHtml = FISH_DEFS.map((f) => {
+      const count = this.engine.state.fishCaught[f.id] ?? 0;
+      const caught = count > 0;
+      const rarityCls =
+        f.rarity === '传说' ? 'is-legend' : f.rarity === '稀有' ? 'is-rare' : 'is-common';
+      return `
+        <article class="entry-card ${caught ? '' : 'is-locked'}">
+          <div class="detail-icon" style="background:${caught ? `${f.color}26` : ''};">${
+            caught ? f.icon : '❓'
+          }</div>
+          <div class="entry-main">
+            <div class="entry-head">
+              <strong>${caught ? f.name : '未钓获的荷塘鱼儿'}</strong>
+              <span class="rarity-pill ${rarityCls}">${f.rarity}${caught ? ` ×${count}` : ''}</span>
+            </div>
+            <p class="entry-desc">${
+              caught ? f.lore : '前往东岸荷塘木栈桥按 E 抛竿垂钓即可解锁此图鉴！'
+            }</p>
+          </div>
+        </article>
+      `;
+    }).join('');
 
     return `
       <h2 class="section-heading">猫咪员工与换装 <small>${unlockedCats}/${CATS.length} · 羁绊加成 +${catBonusPct}%</small></h2>
       <div class="card-stack">${catsHtml}</div>
+      <h2 class="section-heading">荷塘垂钓图鉴 <small>${uniqueFish}/${FISH_DEFS.length} · 永久营业 +${fishBonusPct}%</small></h2>
+      <div class="card-stack">${fishHtml}</div>
       <h2 class="section-heading">林间明信片墙 <small>${collectedCount} / ${POSTCARDS.length}</small></h2>
       <div class="card-stack">${postcardsHtml}</div>
       <h2 class="section-heading">森间饮品与甜点 <small>${unlockedRecipes} / ${RECIPES.length}</small></h2>
       <div class="card-stack">${recipesHtml}</div>
+    `;
+  }
+
+  private buildKitchenHtml(): string {
+    const s = this.engine.state;
+    const activeSp =
+      s.specialBuffRemaining > 0 && s.specialBuffId
+        ? SPECIAL_BREWS.find((b) => b.id === s.specialBuffId)
+        : null;
+
+    const activeBanner = activeSp
+      ? `<div class="active-buff-banner">
+          <span>${activeSp.icon} 正在供应：${activeSp.name}</span>
+          <span>剩余 ${Math.ceil(s.specialBuffRemaining)}s</span>
+        </div>`
+      : '';
+
+    const pantryChips = [
+      ...FORAGE_LIST.map(
+        (f) => `
+          <div class="pantry-chip" title="${f.name}：${f.description}">
+            <span>${f.icon}</span>
+            <strong>${s.inventory[f.id] ?? 0}</strong>
+            <small>${f.name.slice(-3)}</small>
+          </div>
+        `,
+      ),
+      `
+        <div class="pantry-chip" title="东岸荷塘栈桥垂钓获得的鲜鱼库存">
+          <span>🐟</span>
+          <strong>${s.fishStock}</strong>
+          <small>荷塘鲜鱼</small>
+        </div>
+      `,
+    ].join('');
+
+    const brewsHtml = SPECIAL_BREWS.map((b) => {
+      const canCraft = this.engine.canCraftSpecial(b.id);
+      const costParts: string[] = [];
+      for (const [k, need] of Object.entries(b.ingredients) as Array<[ForageKind, number]>) {
+        const def = FORAGE_DEFS[k];
+        const have = s.inventory[k] ?? 0;
+        costParts.push(`${def.icon}${have}/${need}`);
+      }
+      if (b.fishCost > 0) {
+        costParts.push(`🐟${s.fishStock}/${b.fishCost}`);
+      }
+
+      return `
+        <article class="entry-card ${canCraft ? 'is-ready' : ''}">
+          <div class="detail-icon">${b.icon}</div>
+          <div class="entry-main">
+            <div class="entry-head">
+              <strong>${b.name}</strong>
+              <span class="pill-mini">${costParts.join(' · ')}</span>
+            </div>
+            <span class="effect-tag">${b.buffLabel}</span>
+            <p class="entry-desc">${b.description}</p>
+            <div class="entry-foot">
+              <button
+                type="button"
+                class="primary-btn full-width"
+                data-action="craft-special"
+                data-id="${b.id}"
+                ${canCraft ? '' : 'disabled'}
+              >
+                ${canCraft ? `🍳 立即烹制「${b.name}」` : '食材不足（去山谷探索采集 / 栈桥垂钓）'}
+              </button>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    return `
+      ${activeBanner}
+      <h2 class="section-heading">山谷野味食材篮 <small>已采集 ${s.totalForaged} 次 · 垂钓 ${s.totalFishCaught} 条</small></h2>
+      <div class="pantry-grid">${pantryChips}</div>
+      <h2 class="section-heading">今日招牌特调厨房 <small>已烹制 ${s.totalSpecialsBrewed} 份</small></h2>
+      <div class="card-stack">${brewsHtml}</div>
     `;
   }
 
@@ -793,12 +923,12 @@ export class UIController {
           <strong>${st.totalSpecialGuests} 次</strong>
         </div>
         <div class="stat-tile">
-          <span>撸猫互动</span>
-          <strong>${st.totalPets} 次</strong>
+          <span>山谷探索采集</span>
+          <strong>${this.engine.state.totalForaged} 份</strong>
         </div>
         <div class="stat-tile">
-          <span>离线看店上限</span>
-          <strong>${this.engine.getMaxOfflineHours()} 小时</strong>
+          <span>荷塘垂钓收获</span>
+          <strong>${this.engine.state.totalFishCaught} 条</strong>
         </div>
       </div>
 

@@ -140,6 +140,11 @@ export function getWorldObstacles(): {
   boxes.push({ minX: 16.2, maxX: 21.6, minZ: -0.55, maxZ: 3.2 });
   // 7c. Lotus Pond main water basin (centered at x: 19.6, z: 6.4, r: 4.55)
   circles.push({ x: 19.6, z: 6.4, r: 4.55 });
+  // 7c-2. Prominent pond shoreline boulders (prevent barista/cats stepping through rocks)
+  circles.push({ x: 14.4, z: 6.2, r: 1.05 });
+  circles.push({ x: 15.9, z: 10.6, r: 0.85 });
+  circles.push({ x: 24.4, z: 5.2, r: 0.96 });
+  circles.push({ x: 23.3, z: 10.8, r: 0.82 });
   // 7d. Southern stream outflow (z from 10.6 to 28.0)
   boxes.push({ minX: 16.5, maxX: 21.3, minZ: 10.6, maxZ: 28.0 });
 

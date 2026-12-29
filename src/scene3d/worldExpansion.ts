@@ -563,6 +563,22 @@ export function buildWorldExpansion(): WorldExpansionRig {
     springGroup.add(foam);
   }
   enableShadows(springGroup, true, true);
+
+  // Softly rising & drifting 3D waterfall mist puffs at the plunge pool
+  const waterfallMistPuffs: THREE.Mesh[] = [];
+  for (let m = 0; m < 4; m++) {
+    const mistMat = new THREE.MeshStandardMaterial({
+      color: '#f2fcff',
+      roughness: 1,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.55 + (m % 2) * 0.14, 10, 8), mistMat);
+    puff.position.set((m - 1.5) * 0.45, 0.45, 1.55);
+    springGroup.add(puff);
+    waterfallMistPuffs.push(puff);
+  }
   waterGroup.add(springGroup);
 
   // Mossy river boulders & cattail reed clusters lining both banks
@@ -721,6 +737,37 @@ export function buildWorldExpansion(): WorldExpansionRig {
     leg.position.set(1.25, 0.42, bz);
     pierGroup.add(leg);
   }
+  // Cozy Fishing Dock Details: Hanging Timber Lantern Post, Tackle Bucket & Leaning Bamboo Rod!
+  const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.5, 8), darkTimberMat);
+  lampPost.position.set(-1.65, 1.35, -1.55);
+  pierGroup.add(lampPost);
+  const lampArm = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.08, 0.08), darkTimberMat);
+  lampArm.position.set(-1.38, 2.48, -1.55);
+  pierGroup.add(lampArm);
+  const dockLampMat = new THREE.MeshStandardMaterial({
+    color: '#ffe5a8',
+    emissive: '#ffb245',
+    emissiveIntensity: 0.65,
+    roughness: 0.35,
+  });
+  warmLampMats.push(dockLampMat);
+  const dockBulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), dockLampMat);
+  dockBulb.scale.y = 1.25;
+  dockBulb.position.set(-1.12, 2.24, -1.55);
+  pierGroup.add(dockBulb);
+  const dockLight = new THREE.PointLight('#ffc068', 0.9, 14, 1.5);
+  dockLight.position.set(-1.12, 2.1, -1.55);
+  pierGroup.add(dockLight);
+  warmPointLights.push(dockLight);
+
+  const tackleBucket = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.38, 10), woodMat);
+  tackleBucket.position.set(-1.45, 0.4, 1.25);
+  pierGroup.add(tackleBucket);
+  const bambooRod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.04, 2.6, 6), matte('#c7a45a', 0.78));
+  bambooRod.position.set(-1.75, 1.15, 0.65);
+  bambooRod.rotation.z = 0.62;
+  pierGroup.add(bambooRod);
+
   enableShadows(pierGroup, true, true);
   group.add(pierGroup);
 
@@ -1307,6 +1354,18 @@ export function buildWorldExpansion(): WorldExpansionRig {
       waterBumpTex.offset.y -= dt * 0.24;
       waterBumpTex.offset.x += dt * 0.05;
       waterfallTex.offset.y += dt * 0.95;
+
+      // 1b. Gently drift & fade rising 3D waterfall mist puffs at plunge pool
+      waterfallMistPuffs.forEach((puff, idx) => {
+        const cyc = (elapsed * 0.42 + idx / waterfallMistPuffs.length) % 1;
+        puff.position.set(
+          (idx - 1.5) * 0.42 + Math.sin(elapsed * 1.4 + idx * 1.7) * 0.25,
+          0.25 + cyc * 1.35,
+          1.45 + cyc * 0.55,
+        );
+        puff.scale.setScalar(0.65 + cyc * 0.95);
+        (puff.material as THREE.MeshStandardMaterial).opacity = Math.sin(cyc * Math.PI) * 0.4;
+      });
 
       // 2. Bob floating lotus pads
       lotusGroup.children.forEach((pad, idx) => {

@@ -47,6 +47,19 @@ export function createInitialSaveState(): GameSaveState {
     activeQuests: createStarterQuests(),
     questsCompleted: 0,
     plots: createDefaultPlots(),
+    inventory: {
+      truffle: 1,
+      blueberry: 1,
+      honeycomb: 0,
+      pinecone: 0,
+    },
+    fishStock: 0,
+    fishCaught: {},
+    totalFishCaught: 0,
+    totalForaged: 0,
+    totalSpecialsBrewed: 0,
+    specialBuffId: null,
+    specialBuffRemaining: 0,
     stats: {
       totalCoinsEarned: 20,
       totalHeartsEarned: 6,
@@ -155,6 +168,37 @@ export function sanitizeSaveState(raw: unknown): GameSaveState | null {
     questsCompleted:
       typeof data.questsCompleted === 'number' ? Math.max(0, Math.floor(data.questsCompleted)) : 0,
     plots,
+    inventory:
+      data.inventory && typeof data.inventory === 'object'
+        ? {
+            truffle: Math.max(0, Math.floor(Number(data.inventory.truffle ?? 0))),
+            blueberry: Math.max(0, Math.floor(Number(data.inventory.blueberry ?? 0))),
+            honeycomb: Math.max(0, Math.floor(Number(data.inventory.honeycomb ?? 0))),
+            pinecone: Math.max(0, Math.floor(Number(data.inventory.pinecone ?? 0))),
+          }
+        : base.inventory,
+    fishStock:
+      typeof data.fishStock === 'number' ? Math.max(0, Math.floor(data.fishStock)) : 0,
+    fishCaught:
+      data.fishCaught && typeof data.fishCaught === 'object'
+        ? { ...data.fishCaught }
+        : {},
+    totalFishCaught:
+      typeof data.totalFishCaught === 'number' ? Math.max(0, Math.floor(data.totalFishCaught)) : 0,
+    totalForaged:
+      typeof data.totalForaged === 'number' ? Math.max(0, Math.floor(data.totalForaged)) : 0,
+    totalSpecialsBrewed:
+      typeof data.totalSpecialsBrewed === 'number'
+        ? Math.max(0, Math.floor(data.totalSpecialsBrewed))
+        : 0,
+    specialBuffId:
+      typeof data.specialBuffId === 'string'
+        ? (data.specialBuffId as GameSaveState['specialBuffId'])
+        : null,
+    specialBuffRemaining:
+      typeof data.specialBuffRemaining === 'number'
+        ? Math.max(0, data.specialBuffRemaining)
+        : 0,
     stats: {
       ...base.stats,
       ...(data.stats && typeof data.stats === 'object' ? data.stats : {}),

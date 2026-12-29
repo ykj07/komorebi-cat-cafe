@@ -137,6 +137,16 @@
 
         <div class="camera-controls-stack">
           <button
+            id="btn-sprint-toggle"
+            type="button"
+            class="camera-fab"
+            title="开启/关闭疾跑冲刺（也可按住 Shift 键快速漫游山谷）"
+          >
+            <span>⚡</span>
+            <span id="sprint-label">漫步 / 疾跑</span>
+          </button>
+
+          <button
             id="btn-fpv-toggle"
             type="button"
             class="camera-fab"
@@ -157,11 +167,27 @@
           </button>
         </div>
 
+        <div id="fishing-modal" class="fishing-modal" hidden>
+          <div class="fishing-head">
+            <strong>🎣 荷塘垂钓小栈</strong>
+            <button id="btn-fishing-close" type="button" class="drawer-close-btn" aria-label="收起鱼竿">✕</button>
+          </div>
+          <p id="fishing-status" class="fishing-status">准备抛竿…</p>
+          <div id="fishing-track-wrap" class="fishing-track-wrap" hidden>
+            <div class="fishing-track">
+              <div id="fishing-sweet-zone" class="fishing-sweet-zone"></div>
+              <div id="fishing-perfect-zone" class="fishing-perfect-zone"></div>
+              <div id="fishing-cursor" class="fishing-cursor">🐟</div>
+            </div>
+          </div>
+          <button id="btn-fishing-action" type="button" class="primary-btn full-width">抛竿</button>
+        </div>
+
         <footer class="stage-hint-bar" id="stage-hint-bar">
-          <span>🕹️ 左下角摇杆 / WASD 走位</span>
-          <span>👁️ V 第一视角</span>
-          <span>⌨️ E / 空格互动</span>
-          <span>📖 右上角手账升级</span>
+          <span>🕹️ 摇杆 / WASD 走位</span>
+          <span>⚡ Shift 疾跑</span>
+          <span>🎣 码头垂钓 · 🍄 采集特调</span>
+          <span>📖 右上角手账</span>
         </footer>
       </main>
 
@@ -194,13 +220,22 @@
             升级树 <span id="badge-tree" class="tab-badge" hidden>0</span>
           </button>
           <button
+            id="tab-btn-kitchen"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            data-tab="kitchen"
+          >
+            特调 <span id="badge-kitchen" class="tab-badge" hidden>0</span>
+          </button>
+          <button
             id="tab-btn-codex"
             class="tab-btn"
             role="tab"
             aria-selected="false"
             data-tab="codex"
           >
-            猫咪手账
+            图鉴
           </button>
           <button
             id="tab-btn-goals"
@@ -209,7 +244,7 @@
             aria-selected="false"
             data-tab="goals"
           >
-            委托成就 <span id="badge-goals" class="tab-badge" hidden>0</span>
+            委托 <span id="badge-goals" class="tab-badge" hidden>0</span>
           </button>
           <button
             id="tab-btn-save"

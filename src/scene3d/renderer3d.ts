@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { SPECIAL_GUESTS, WEATHER_META } from '../data/extras.ts';
 import { getRecipeById } from '../data/recipes.ts';
+import { FORAGE_DEFS } from '../data/valleyGameplay.ts';
 import {
   COUNTER_ZONE,
   GameEngine,
@@ -9,8 +10,10 @@ import {
   type ValleyLandmarkId,
 } from '../engine/game.ts';
 import type { TimePhase } from '../types.ts';
+import type { FishingVisualState } from '../ui/fishingGame.ts';
 import { getGroundHeight, MAX_ISLAND_RADIUS, resolveWorldCollision } from './collision.ts';
 import { simTo3D, world3DToSim } from './coords.ts';
+import { ValleyForagingSystem } from './foragingSystem.ts';
 import {
   buildAccessoryMesh,
   buildCafeCabin,
@@ -155,6 +158,7 @@ export class Scene3DRenderer {
   private engine: GameEngine;
   private onPromptChange?: (prompt: NearbyPrompt | null) => void;
   private onFpvChange?: (isFpv: boolean) => void;
+  private onStartFishing?: () => void;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -175,6 +179,9 @@ export class Scene3DRenderer {
   private decorRig: CourtyardDecorRig;
   private worldExpansion: WorldExpansionRig;
   private livingProps: ValleyLivingPropsRig;
+  private foraging: ValleyForagingSystem;
+  private fishingBobber: THREE.Group;
+  private fishingVisual: FishingVisualState = { active: false, biting: false };
   private minimapCanvas: HTMLCanvasElement | null = null;
   private minimapCtx: CanvasRenderingContext2D | null = null;
 
@@ -187,6 +194,7 @@ export class Scene3DRenderer {
   private hasPlayerMoved = false;
   private walkDestination: THREE.Vector3 | null = null;
   private keysPressed = new Set<string>();
+  private sprintToggled = false;
   private joyInputX = 0;
   private joyInputY = 0;
   private currentNearbyPrompt: NearbyPrompt | null = null;
@@ -238,6 +246,7 @@ export class Scene3DRenderer {
     engine: GameEngine,
     onPromptChange?: (prompt: NearbyPrompt | null) => void,
     onFpvChange?: (isFpv: boolean) => void,
+    onStartFishing?: () => void,
   ) {
     this.webglCanvas = webglCanvas;
     this.overlayCanvas = overlayCanvas;
@@ -247,6 +256,7 @@ export class Scene3DRenderer {
     this.engine = engine;
     this.onPromptChange = onPromptChange;
     this.onFpvChange = onFpvChange;
+    this.onStartFishing = onStartFishing;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: webglCanvas,
@@ -300,6 +310,11 @@ export class Scene3DRenderer {
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
 
+    // Soft cool-sky fill light opposite sun so shadowed architectural faces look sculpted & luminous
+    const fillLight = new THREE.DirectionalLight(0xcbe0ff, 0.38);
+    fillLight.position.set(22, 16, -24);
+    this.scene.add(fillLight);
+
     this.sunOrb = new THREE.Mesh(
       new THREE.SphereGeometry(2.5, 18, 14),
       new THREE.MeshBasicMaterial({ color: 0xfff5cc }),
@@ -351,6 +366,35 @@ export class Scene3DRenderer {
     // v6.0 Living Valley Props: Waterwheel, Moored Rowboat, Signpost, Butterflies, Fireflies & Landmark Hitboxes!
     this.livingProps = buildValleyLivingProps();
     this.scene.add(this.livingProps.group);
+
+    // v7.0 Valley Wild Ingredient Foraging Spots!
+    this.foraging = new ValleyForagingSystem();
+    this.scene.add(this.foraging.group);
+
+    // v7.0 3D Pond Fishing Red-White Bobber + Water Ripple Ring!
+    this.fishingBobber = new THREE.Group();
+    const bobTop = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: '#e64942', roughness: 0.3, emissive: '#a8221c', emissiveIntensity: 0.18 }),
+    );
+    const bobBot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2, 14, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: '#fffcf4', roughness: 0.3 }),
+    );
+    const bobRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.46, 24),
+      new THREE.MeshBasicMaterial({ color: '#e6fbff', side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+    );
+    bobRing.rotation.x = -Math.PI / 2;
+    const bobTip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.025, 0.025, 0.26, 6),
+      new THREE.MeshStandardMaterial({ color: '#ffe066', emissive: '#ffb830', emissiveIntensity: 0.35, roughness: 0.4 }),
+    );
+    bobTip.position.y = 0.26;
+    this.fishingBobber.add(bobTop, bobBot, bobRing, bobTip);
+    this.fishingBobber.position.set(20.2, 0.17, 6.2);
+    this.fishingBobber.visible = false;
+    this.scene.add(this.fishingBobber);
 
     // Bind Cozy Valley Minimap canvas + click-to-walk navigation
     const mm = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
@@ -454,6 +498,20 @@ export class Scene3DRenderer {
     }
   }
 
+  public toggleSprint(): boolean {
+    this.sprintToggled = !this.sprintToggled;
+    return this.sprintToggled;
+  }
+
+  public setFishingVisualState(state: FishingVisualState): void {
+    this.fishingVisual = state;
+    this.fishingBobber.visible = state.active;
+  }
+
+  public spawnFishingSplash(): void {
+    this.spawn3DBurst(new THREE.Vector3(20.2, 0.38, 6.2), 0xccf4ff, 12);
+  }
+
   public getCameraPresetLabel(): string {
     return CAMERA_PRESETS[this.currentPreset].label;
   }
@@ -544,7 +602,11 @@ export class Scene3DRenderer {
   }
 
   private getInteractiveTargets(): THREE.Object3D[] {
-    const list: THREE.Object3D[] = [this.cafeRig.hitBox, ...this.livingProps.hitBoxes];
+    const list: THREE.Object3D[] = [
+      this.cafeRig.hitBox,
+      ...this.livingProps.hitBoxes,
+      ...this.foraging.getActiveHitBoxes(),
+    ];
     if (this.specialGuestRig) list.push(this.specialGuestRig.hitBox);
     for (const c of this.collectibleMeshes.values()) list.push(c.mesh);
     for (const cat of this.catRigs.values()) list.push(cat.hitBox);
@@ -562,21 +624,35 @@ export class Scene3DRenderer {
   }
 
   private bindInputEvents(): void {
-    // Keyboard movement (WASD / Arrow keys) + E/Space interaction + V/Escape FPV toggle
+    // Keyboard movement (WASD / Arrow keys) + Shift sprint + E/Space interaction + V/Escape FPV toggle
     window.addEventListener('keydown', (e) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
       const lowerKey = (e.key || '').toLowerCase();
       if (
-        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(
-          e.code,
-        )
+        [
+          'KeyW',
+          'KeyA',
+          'KeyS',
+          'KeyD',
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+          'ShiftLeft',
+          'ShiftRight',
+        ].includes(e.code)
       ) {
         this.keysPressed.add(e.code);
-        this.walkDestination = null;
-        this.playerRig.walkTargetRing.visible = false;
-      } else if (e.code === 'KeyE' || lowerKey === 'e' || e.code === 'Space' || e.key === ' ') {
+        if (e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') {
+          this.walkDestination = null;
+          this.playerRig.walkTargetRing.visible = false;
+        }
+      } else if (
+        !this.fishingVisual.active &&
+        (e.code === 'KeyE' || lowerKey === 'e' || e.code === 'Space' || e.key === ' ')
+      ) {
         if (this.currentNearbyPrompt) {
           e.preventDefault();
           this.triggerNearbyInteraction();
@@ -686,6 +762,7 @@ export class Scene3DRenderer {
         kind?: string;
         id?: string;
         landmarkId?: ValleyLandmarkId;
+        spotId?: number;
         uid?: number;
         wx?: number;
         wy?: number;
@@ -694,7 +771,20 @@ export class Scene3DRenderer {
       this.facePlayerToward(hit.point.x, hit.point.z);
       this.playerHop = 0.8;
 
+      if (data.kind === 'forage' && data.spotId !== undefined) {
+        const harvested = this.foraging.harvestSpot(data.spotId);
+        if (harvested) {
+          this.engine.collectForageItem(harvested.kind);
+          this.spawn3DBurst(new THREE.Vector3(harvested.x, 1.0, harvested.z), 0xffe485, 10);
+        }
+        return;
+      }
+
       if (data.kind === 'landmark' && data.landmarkId) {
+        if (data.landmarkId === 'koi') {
+          this.onStartFishing?.();
+          return;
+        }
         const def = VALLEY_LANDMARKS.find((l) => l.id === data.landmarkId);
         if (def && this.engine.interactValleyLandmark(def.id)) {
           this.livingProps.triggerReaction(def.id);
@@ -884,6 +974,20 @@ export class Scene3DRenderer {
 
     this.syncAtmosphere(safeDt);
     this.livingProps.update(this.elapsed, safeDt, this.engine.getTimePhase());
+    this.foraging.update(this.elapsed, safeDt);
+    if (this.fishingVisual.active) {
+      const dip = this.fishingVisual.biting
+        ? -0.09 + Math.sin(this.elapsed * 26) * 0.045
+        : Math.sin(this.elapsed * 3.6) * 0.025;
+      this.fishingBobber.position.y = 0.17 + dip;
+      const ring = this.fishingBobber.children[2];
+      if (ring) {
+        const s = this.fishingVisual.biting
+          ? 1.15 + Math.sin(this.elapsed * 18) * 0.35
+          : 0.9 + Math.sin(this.elapsed * 4) * 0.15;
+        ring.scale.setScalar(s);
+      }
+    }
     this.syncUpgradesAndPlots(safeDt);
     this.syncCats();
     this.syncVisitors();
@@ -907,9 +1011,15 @@ export class Scene3DRenderer {
     if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) inputRight += 1;
     if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) inputRight -= 1;
 
+    const isSprinting =
+      this.sprintToggled ||
+      this.keysPressed.has('ShiftLeft') ||
+      this.keysPressed.has('ShiftRight');
+
     let moveX = 0;
     let moveZ = 0;
-    const maxSpeed = this.isFirstPerson ? 5.6 : 6.8;
+    const baseSpeed = this.isFirstPerson ? 5.6 : 6.8;
+    const maxSpeed = isSprinting ? baseSpeed * 1.55 : baseSpeed;
     const rawLen = Math.hypot(inputForward, inputRight);
 
     if (rawLen > 0.04) {
@@ -965,7 +1075,8 @@ export class Scene3DRenderer {
       } else {
         this.playerYaw = this.fpvYaw;
       }
-      this.playerWalkPhase += dt * (8.5 + Math.min(1, moveDist / Math.max(0.001, maxSpeed * dt)) * 4.5);
+      this.playerWalkPhase +=
+        dt * (isSprinting ? 14.5 : 8.5 + Math.min(1, moveDist / Math.max(0.001, maxSpeed * dt)) * 4.5);
     } else {
       this.playerWalkPhase = 0;
     }
@@ -1009,6 +1120,23 @@ export class Scene3DRenderer {
         best = { dist, prompt: { label, action } };
       }
     };
+
+    // 0. Wild Valley Foraging Spots (Mushrooms, Blueberries, Honeycomb, Golden Pinecones)
+    for (const spot of this.foraging.spots) {
+      if (!spot.available) continue;
+      const d = Math.hypot(this.playerPos.x - spot.x, this.playerPos.z - spot.z);
+      if (d <= 3.2) {
+        const def = FORAGE_DEFS[spot.kind];
+        consider(d * 0.72, `采集 ${def.name} ${def.icon}`, () => {
+          this.facePlayerToward(spot.x, spot.z);
+          const harvested = this.foraging.harvestSpot(spot.id);
+          if (harvested) {
+            this.engine.collectForageItem(harvested.kind);
+            this.spawn3DBurst(new THREE.Vector3(harvested.x, 1.0, harvested.z), 0xffe485, 10);
+          }
+        });
+      }
+    }
 
     // 1. Special VIP guest
     if (this.engine.specialGuest && this.engine.specialGuest.state === 'waiting') {
@@ -1073,13 +1201,19 @@ export class Scene3DRenderer {
       this.engine.handleWorldClick(COUNTER_ZONE.x + COUNTER_ZONE.w * 0.5, COUNTER_ZONE.y + 50);
     });
 
-    // 6. v6.0 Interactive Valley Landmarks (Well, Koi Pond, Campfire, Telescope Gazebo, Picnic)
+    // 6. Interactive Valley Landmarks (Well, Pond Fishing Pier, Campfire, Telescope Gazebo, Picnic)
     for (const lm of VALLEY_LANDMARKS) {
       const d = Math.hypot(this.playerPos.x - lm.interactX, this.playerPos.z - lm.interactZ);
       if (d <= lm.interactRadius) {
+        if (lm.id === 'koi') {
+          consider(Math.min(3.3, d * 0.72), lm.promptLabel, () => {
+            this.facePlayerToward(lm.x, lm.z);
+            this.onStartFishing?.();
+          });
+          continue;
+        }
         const cd = this.engine.getLandmarkCooldown(lm.id);
         const label = cd > 0.5 ? `${lm.shortName}歇息中 (${Math.ceil(cd)}s) ${lm.icon}` : lm.promptLabel;
-        // Scale distance slightly so landmark triggers cleanly within its generous radius
         consider(Math.min(3.4, d * 0.78), label, () => {
           this.facePlayerToward(lm.x, lm.z);
           if (this.engine.interactValleyLandmark(lm.id)) {
@@ -1748,6 +1882,15 @@ export class Scene3DRenderer {
     ctx.beginPath();
     ctx.arc(toX(-8.5), toY(-17.5), scaleR(3.4), 0, Math.PI * 2);
     ctx.fill();
+
+    // 3b. Active wild forage spots (soft mint-white sparkles)
+    for (const spot of this.foraging.spots) {
+      if (!spot.available) continue;
+      ctx.fillStyle = spot.kind === 'pinecone' ? '#ffe078' : '#7ff0a8';
+      ctx.beginPath();
+      ctx.arc(toX(spot.x), toY(spot.z), 3.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // 4. Interactive Valley Landmarks (golden pulse when ready!)
     const pulse = 0.7 + Math.sin(this.elapsed * 4.5) * 0.3;

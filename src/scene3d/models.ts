@@ -83,27 +83,58 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
   apron.position.y = 0.84;
   bodyPivot.add(apron);
 
-  // Apron pocket & little coffee pin
+  // Apron pocket & little coffee pin + shoulder straps
   const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.05), matte('#b55937', 0.88));
   pocket.position.set(0, 0.72, 0.33);
   bodyPivot.add(pocket);
 
-  // Cute apron waist bow on back
-  const tieL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), apronMat);
-  tieL.scale.set(1.2, 0.7, 0.5);
-  tieL.position.set(-0.1, 0.78, -0.34);
-  bodyPivot.add(tieL);
-  const tieR = tieL.clone();
-  tieR.position.x = 0.1;
-  bodyPivot.add(tieR);
+  for (const sx of [-0.14, 0.14]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.34), apronMat);
+    strap.position.set(sx, 1.06, 0.04);
+    bodyPivot.add(strap);
+  }
 
-  // Articulated Arms
+  // Cozy sage-green barista neckerchief scarf
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.065, 8, 16), matte('#689a6e', 0.86));
+  scarf.rotation.x = Math.PI / 2;
+  scarf.position.y = 1.22;
+  bodyPivot.add(scarf);
+  const scarfKnot = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 5), matte('#5a8c60', 0.86));
+  scarfKnot.rotation.x = Math.PI - 0.35;
+  scarfKnot.position.set(0.04, 1.11, 0.27);
+  bodyPivot.add(scarfKnot);
+
+  // Handwoven Wicker Foraging Backpack on back (holds collected valley ingredients!)
+  const basketMat = matte('#c79156', 0.9);
+  const basketTrim = matte('#8c5b34', 0.9);
+  const backpack = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.17, 0.44, 10), basketMat);
+  backpack.scale.set(1.1, 1, 0.78);
+  backpack.position.set(0, 0.96, -0.38);
+  bodyPivot.add(backpack);
+  const bpRim = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.032, 6, 14), basketTrim);
+  bpRim.rotation.x = Math.PI / 2;
+  bpRim.scale.set(1.1, 0.78, 1);
+  bpRim.position.set(0, 1.18, -0.38);
+  bodyPivot.add(bpRim);
+  // Cute tiny green sprout & berry peeking out of foraging backpack
+  const bpLeaf = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), matte('#76be64', 0.82));
+  bpLeaf.scale.set(1.2, 0.6, 0.8);
+  bpLeaf.position.set(-0.07, 1.24, -0.36);
+  bodyPivot.add(bpLeaf);
+  const bpMush = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), matte('#de6056', 0.8));
+  bpMush.position.set(0.08, 1.23, -0.4);
+  bodyPivot.add(bpMush);
+
+  // Articulated Arms with cozy cuff trim
   const makeArm = (x: number): THREE.Group => {
     const pivot = new THREE.Group();
     pivot.position.set(x, 1.14, 0);
     const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.28, 6, 8), shirtMat);
     sleeve.position.y = -0.18;
     pivot.add(sleeve);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.06, 10), matte('#e8d5bc', 0.88));
+    cuff.position.y = -0.3;
+    pivot.add(cuff);
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), skinMat);
     hand.position.y = -0.38;
     pivot.add(hand);
@@ -113,14 +144,14 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
   const rightArm = makeArm(0.37);
   bodyPivot.add(leftArm, rightArm);
 
-  // Head + Hair + Barista Beret + Sparkling Eyes
+  // Head + Hair + Barista Beret + Sparkling Eyes + Gentle Smile
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 1.54, 0);
 
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 16), skinMat);
   headGroup.add(head);
 
-  // Cozy rounded hair cap + side bangs
+  // Cozy rounded hair cap + side bangs + fluffy back bun
   const hairCap = new THREE.Mesh(
     new THREE.SphereGeometry(0.385, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
     hairMat,
@@ -140,14 +171,12 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
     headGroup.add(bang);
   }
 
-  // Cute ears
   for (const ex of [-0.34, 0.34]) {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), skinMat);
     ear.position.set(ex, -0.02, 0);
     headGroup.add(ear);
   }
 
-  // Sparkling eyes + rosy cheeks (facing +Z)
   const eyeMat = matte('#2a1e17', 0.2);
   const glintMat = matte('#ffffff', 0.1);
   const cheekMat = matte('#f28b94', 0.85);
@@ -165,6 +194,12 @@ export function buildPlayerAvatar(): PlayerAvatarRig {
     cheek.position.set(ex * 1.55, -0.08, 0.31);
     headGroup.add(cheek);
   }
+
+  // Tiny warm smile curve
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 6, 12, Math.PI), eyeMat);
+  smile.rotation.z = Math.PI;
+  smile.position.set(0, -0.08, 0.345);
+  headGroup.add(smile);
 
   // Cozy Café Barista Beret Hat with tiny green coffee leaf pin
   const beret = new THREE.Mesh(new THREE.SphereGeometry(0.39, 16, 12), matte('#7f5234', 0.86));
@@ -512,7 +547,73 @@ export function buildCafeCabin(): CafeCabinRig {
     flap.position.set(-awWidth / 2 + (i + 0.5) * stripeW, -0.32, 0.76);
     awningGroup.add(flap);
   }
+
+  // 3 Warm Brass Pendant Lamps hanging neatly beneath the striped awning
+  const brassMat = matte('#c78d42', 0.36, 0.58);
+  const pendantGlowMat = new THREE.MeshStandardMaterial({
+    color: '#fff2c4',
+    emissive: '#ffb84a',
+    emissiveIntensity: 0.72,
+    roughness: 0.3,
+  });
+  for (const lx of [-3.3, 0, 3.3]) {
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 6), beamMat);
+    cord.position.set(lx, -0.18, 0.22);
+    awningGroup.add(cord);
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.2, 12, 1, true), brassMat);
+    shade.position.set(lx, -0.42, 0.22);
+    awningGroup.add(shade);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), pendantGlowMat);
+    bulb.position.set(lx, -0.5, 0.22);
+    awningGroup.add(bulb);
+  }
   group.add(awningGroup);
+
+  // Visible Interior Wooden Shelf with Coffee Bean Jars & Ceramic Pitchers behind window mullions
+  const shelfBar = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.1, 0.26), beamMat);
+  shelfBar.position.set(0, 2.38, 1.84);
+  group.add(shelfBar);
+  const jarColors = ['#8c5432', '#6b8e58', '#d9984a', '#c96844', '#7a5a42', '#e8c47a'];
+  for (let j = 0; j < 6; j++) {
+    const jx = -3.8 + j * 1.52;
+    const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.34, 10), matte(jarColors[j], 0.42));
+    jar.position.set(jx, 2.6, 1.85);
+    group.add(jar);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 10), matte('#d8a870', 0.8));
+    lid.position.set(jx, 2.79, 1.85);
+    group.add(lid);
+  }
+
+  // Lush Climbing Ivy Vines framing the left & right front cabin pillars
+  const vineLeafMat = matte('#539453', 0.88);
+  const vineFlowerMat = matte('#f7b5c8', 0.8);
+  for (const side of [-1, 1]) {
+    for (let v = 0; v < 5; v++) {
+      const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24 + (v % 2) * 0.06, 0), vineLeafMat);
+      leaf.position.set(side * 5.55 + Math.sin(v) * 0.15, 0.9 + v * 0.68, 1.9 + (v % 2) * 0.08);
+      group.add(leaf);
+      if (v % 2 === 1) {
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.08, 7, 7), vineFlowerMat);
+        fl.position.set(side * 5.55 + (side > 0 ? 0.14 : -0.14), 0.95 + v * 0.68, 2.08);
+        group.add(fl);
+      }
+    }
+    // Cozy Potted Olive/Citrus Tree flanking porch ends
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.26, 0.48, 10), matte('#c76e4a', 0.85));
+    pot.position.set(side * 5.55, 0.58, 2.48);
+    group.add(pot);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.72, 7), beamMat);
+    stem.position.set(side * 5.55, 1.05, 2.48);
+    group.add(stem);
+    const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.46, 1), matte('#5d9a57', 0.86));
+    bush.position.set(side * 5.55, 1.52, 2.48);
+    group.add(bush);
+    for (let o = 0; o < 3; o++) {
+      const citrus = new THREE.Mesh(new THREE.SphereGeometry(0.08, 7, 7), matte('#f5a638', 0.55));
+      citrus.position.set(side * 5.55 + (o - 1) * 0.22, 1.48 + (o % 2) * 0.18, 2.86);
+      group.add(citrus);
+    }
+  }
 
   // Interactive Serving Counter with plank texture & stacked ceramic mugs!
   const counterGroup = new THREE.Group();
@@ -812,35 +913,102 @@ export function buildGardenArea(): GardenRig {
     const plantsGroup = new THREE.Group();
     plantsGroup.position.y = 0.56;
     const fruitsGroup = new THREE.Group();
-    const leafMat = matte(def.crop === 'matcha' ? '#6cb562' : '#4e8c54', 0.84);
     const fruitMat = matte(fruitColors[def.crop], 0.52);
 
     const bushCoords = [
-      [-0.85, -0.15],
-      [0, 0.2],
-      [0.85, -0.15],
+      [-0.86, -0.18],
+      [0, 0.24],
+      [0.86, -0.18],
     ];
-    for (const [bx, bz] of bushCoords) {
-      const bush = new THREE.Group();
-      bush.position.set(bx, 0, bz);
-      const b1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 1), leafMat);
-      b1.position.y = 0.32;
-      bush.add(b1);
-      const b2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 1), leafMat);
-      b2.position.set(0.24, 0.22, 0.12);
-      bush.add(b2);
-      plantsGroup.add(bush);
 
-      for (const [fx, fy, fz] of [
-        [-0.14, 0.52, 0.24],
-        [0.18, 0.44, 0.26],
-        [0.02, 0.64, -0.08],
+    if (def.crop === 'coffee') {
+      // Sculpted woody coffee shrubs with glossy foliage & ruby coffee cherries
+      const stemMat = matte('#6d4930', 0.9);
+      const leafMat = matte('#3f7d47', 0.72);
+      for (const [bx, bz] of bushCoords) {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.55, 6), stemMat);
+        stem.position.set(bx, 0.27, bz);
+        plantsGroup.add(stem);
+        const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 1), leafMat);
+        crown1.scale.set(1.1, 0.78, 1.1);
+        crown1.position.set(bx, 0.58, bz);
+        plantsGroup.add(crown1);
+        const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 1), matte('#539455', 0.75));
+        crown2.position.set(bx + 0.18, 0.72, bz + 0.1);
+        plantsGroup.add(crown2);
+        for (const [fx, fy, fz] of [
+          [-0.18, 0.64, 0.26],
+          [0.2, 0.58, 0.22],
+          [0.02, 0.84, -0.06],
+        ]) {
+          const cherry = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), fruitMat);
+          cherry.position.set(bx + fx, fy, bz + fz);
+          fruitsGroup.add(cherry);
+        }
+      }
+    } else if (def.crop === 'berry') {
+      // Trailing strawberry vines with white 5-petal blossoms & conical red berries
+      const vineMat = matte('#539952', 0.82);
+      const blossomMat = matte('#fffdf5', 0.7);
+      for (const [bx, bz] of bushCoords) {
+        const mound = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), vineMat);
+        mound.scale.set(1.15, 0.52, 1.05);
+        mound.position.set(bx, 0.16, bz);
+        plantsGroup.add(mound);
+        const blossom = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.06, 0.04, 5), blossomMat);
+        blossom.position.set(bx - 0.18, 0.36, bz - 0.12);
+        plantsGroup.add(blossom);
+        for (const [fx, fy, fz] of [
+          [-0.22, 0.24, 0.34],
+          [0.2, 0.26, 0.32],
+          [0.04, 0.4, 0.08],
+        ]) {
+          const berry = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 7), fruitMat);
+          berry.rotation.x = Math.PI;
+          berry.position.set(bx + fx, fy, bz + fz);
+          fruitsGroup.add(berry);
+        }
+      }
+    } else if (def.crop === 'matcha') {
+      // Manicured terraced Japanese green tea hedge rows with bright young shoots
+      const baseTeaMat = matte('#458749', 0.86);
+      const tipTeaMat = matte('#95d466', 0.78);
+      for (const rz of [-0.46, 0.46]) {
+        const row = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 2.0, 6, 10), baseTeaMat);
+        row.rotation.z = Math.PI / 2;
+        row.position.set(0, 0.28, rz);
+        plantsGroup.add(row);
+        for (let t = -3; t <= 3; t++) {
+          const shoot = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 5), tipTeaMat);
+          shoot.position.set(t * 0.34, 0.62, rz);
+          fruitsGroup.add(shoot);
+        }
+      }
+    } else {
+      // Tall golden honeyflower & sunflower stalks with glowing pollen centers
+      const stalkMat = matte('#589452', 0.86);
+      const petalMat = matte('#ffd452', 0.72);
+      const centerMat = matte('#8c4f24', 0.85);
+      for (const [bx, bz] of [
+        [-0.95, -0.25],
+        [-0.35, 0.32],
+        [0.35, -0.2],
+        [0.95, 0.25],
       ]) {
-        const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), fruitMat);
-        fruit.position.set(bx + fx, fy, bz + fz);
-        fruitsGroup.add(fruit);
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.76, 6), stalkMat);
+        stalk.position.set(bx, 0.38, bz);
+        plantsGroup.add(stalk);
+        const head = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 10), petalMat);
+        head.rotation.x = Math.PI / 2 - 0.35;
+        head.position.set(bx, 0.82, bz + 0.04);
+        fruitsGroup.add(head);
+        const core = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), centerMat);
+        core.scale.z = 0.5;
+        core.position.set(bx, 0.84, bz + 0.09);
+        fruitsGroup.add(core);
       }
     }
+
     plantsGroup.add(fruitsGroup);
     unlockedGroup.add(plantsGroup);
 
@@ -1216,38 +1384,123 @@ export function buildEnvironmentAndPatio(): {
   patioBorder.receiveShadow = true;
   group.add(patioBorder);
 
-  // 3 Cozy 3D Patio Tables placed +1.55 in front of cushions (matching collision.ts exactly!)
+  // 3 Cozy 3D Patio Dining Sets: Crafted Wooden Spindle-Back Chairs + Decorated Café Tables!
+  const chairWoodMat = matte('#8c5b37', 0.86);
+  const clothMat = matte('#fcf4e4', 0.9);
+  const candleGlowMat = new THREE.MeshStandardMaterial({
+    color: '#ffe8a8',
+    emissive: '#ffaa38',
+    emissiveIntensity: 0.78,
+    roughness: 0.3,
+  });
+
   for (const seat of SEAT_POSITIONS) {
     const cushionPos = simTo3D(seat.x, seat.y, 0);
     const tGroup = new THREE.Group();
     tGroup.position.set(cushionPos.x, 0.18, cushionPos.z);
 
-    // Seat cushion right under the visitor's seat coordinates
-    const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.18, 14), matte('#e29472', 0.9));
-    cushion.position.set(0, 0.09, 0);
+    // Crafted Wooden Café Chair right under visitor seat (backrest behind -Z so seated visitor never clips!)
+    const chairSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.08, 14), chairWoodMat);
+    chairSeat.position.set(0, 0.24, 0);
+    tGroup.add(chairSeat);
+    const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.52, 0.12, 14), matte('#e29472', 0.9));
+    cushion.position.set(0, 0.31, 0);
     tGroup.add(cushion);
+    for (const [lx, lz] of [
+      [-0.36, -0.34],
+      [0.36, -0.34],
+      [-0.36, 0.34],
+      [0.36, 0.34],
+    ]) {
+      const cLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.24, 6), chairWoodMat);
+      cLeg.position.set(lx, 0.12, lz);
+      tGroup.add(cLeg);
+    }
+    // Curved wooden backrest posts + top rail behind seat (-Z = -0.52)
+    for (const bx of [-0.36, -0.12, 0.12, 0.36]) {
+      const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.68, 6), chairWoodMat);
+      spindle.position.set(bx, 0.58, -0.52 + Math.abs(bx) * 0.18);
+      tGroup.add(spindle);
+    }
+    const backArc = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.12, 0.08), chairWoodMat);
+    backArc.position.set(0, 0.92, -0.5);
+    tGroup.add(backArc);
 
-    // Round wooden table positioned +1.55 units in front (+Z)
+    // Round wooden café table positioned +1.55 units in front (+Z)
     const tableSub = new THREE.Group();
     tableSub.position.set(0, 0, 1.55);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.2, 0.78, 10), matte('#855836', 0.88));
-    leg.position.y = 0.39;
+    const baseFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.08, 12), chairWoodMat);
+    baseFoot.position.y = 0.04;
+    tableSub.add(baseFoot);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.78, 10), matte('#7a4e30', 0.88));
+    leg.position.y = 0.41;
     tableSub.add(leg);
 
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.88, 0.12, 18), matte('#d4a170', 0.82));
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.9, 0.12, 20), matte('#d4a170', 0.82));
     top.position.y = 0.82;
     tableSub.add(top);
 
-    const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.24, 8), matte('#f6efe2', 0.6));
-    vase.position.y = 1.0;
+    // Cream woven doily / linen centerpiece mat
+    const doily = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.02, 16), clothMat);
+    doily.position.y = 0.89;
+    tableSub.add(doily);
+
+    // Miniature glass candle lantern + flower vase + ceramic teacup & saucer!
+    const lanternGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.18, 8), candleGlowMat);
+    lanternGlass.position.set(-0.28, 0.99, 0.16);
+    tableSub.add(lanternGlass);
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.08, 8), matte('#6d4428', 0.85));
+    lanternCap.position.set(-0.28, 1.11, 0.16);
+    tableSub.add(lanternCap);
+
+    const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.105, 0.24, 8), matte('#f6efe2', 0.55));
+    vase.position.set(0.06, 1.01, -0.06);
     tableSub.add(vase);
-    const flower = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), matte('#e88b98', 0.8));
-    flower.position.y = 1.16;
-    tableSub.add(flower);
+    for (const [fx, fz, col] of [
+      [0.02, -0.08, '#e88b98'],
+      [0.12, -0.02, '#ffe082'],
+    ] as const) {
+      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), matte(col, 0.78));
+      fl.position.set(fx, 1.16, fz);
+      tableSub.add(fl);
+    }
+
+    const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.03, 12), clothMat);
+    saucer.position.set(0.32, 0.91, 0.22);
+    tableSub.add(saucer);
+    const teacup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.12, 10), clothMat);
+    teacup.position.set(0.32, 0.98, 0.22);
+    tableSub.add(teacup);
 
     tGroup.add(tableSub);
     enableShadows(tGroup, true, true);
     group.add(tGroup);
+  }
+
+  // Cozy Wooden Flower Planter Boxes framing the front-left & front-right patio corners
+  const planterWoodMat = matte('#8c5c38', 0.88);
+  for (const [px, pz] of [
+    [patioPos.x - 6.3, patioPos.z + 3.5],
+    [patioPos.x + 6.3, patioPos.z + 3.5],
+  ]) {
+    const pb = new THREE.Group();
+    pb.position.set(px, 0.18, pz);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.42, 0.58), planterWoodMat);
+    box.position.y = 0.21;
+    pb.add(box);
+    for (let k = -1; k <= 1; k++) {
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), matte('#569454', 0.86));
+      bush.position.set(k * 0.42, 0.52, 0);
+      pb.add(bush);
+      const fl = new THREE.Mesh(
+        new THREE.SphereGeometry(0.1, 7, 7),
+        matte(k === 0 ? '#d8b4f8' : '#f7a4be', 0.78),
+      );
+      fl.position.set(k * 0.42, 0.72, 0.08);
+      pb.add(fl);
+    }
+    enableShadows(pb, true, true);
+    group.add(pb);
   }
 
   // Cobblestone entrance walkway

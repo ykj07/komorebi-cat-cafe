@@ -3,6 +3,7 @@ import { CanvasRenderer } from './canvas/renderer.ts';
 import { AudioEngine } from './engine/audio.ts';
 import { GameEngine } from './engine/game.ts';
 import { Scene3DRenderer, type NearbyPrompt } from './scene3d/renderer3d.ts';
+import { FishingController } from './ui/fishingGame.ts';
 import { VirtualJoystick } from './ui/joystick.ts';
 import { UIController } from './ui/ui.ts';
 
@@ -28,6 +29,8 @@ function bootstrap(): void {
   const camLabel = document.getElementById('camera-preset-label');
   const fpvBtn = document.getElementById('btn-fpv-toggle') as HTMLButtonElement | null;
   const fpvLabel = document.getElementById('fpv-label');
+  const sprintBtn = document.getElementById('btn-sprint-toggle') as HTMLButtonElement | null;
+  const sprintLabel = document.getElementById('sprint-label');
   const nearbyBtn = document.getElementById('btn-nearby-action') as HTMLButtonElement | null;
   const nearbyLabel = document.getElementById('nearby-action-label');
   const hintBar = document.getElementById('stage-hint-bar');
@@ -35,9 +38,13 @@ function bootstrap(): void {
   const joyKnob = document.getElementById('joystick-knob');
   const joystick = joyBase && joyKnob ? new VirtualJoystick(joyBase, joyKnob) : null;
 
+  const fishing = new FishingController(engine, () => {
+    scene3d?.spawnFishingSplash();
+  });
+
   const handlePromptChange = (prompt: NearbyPrompt | null) => {
     if (!nearbyBtn || !nearbyLabel) return;
-    if (prompt) {
+    if (prompt && !fishing.isOpen()) {
       nearbyLabel.textContent = prompt.label;
       nearbyBtn.hidden = false;
     } else {
@@ -52,16 +59,24 @@ function bootstrap(): void {
     }
     if (hintBar) {
       hintBar.innerHTML = isFpv
-        ? '<span>👁️ 第一视角漫步</span><span>🕹️ 摇杆 / WASD 走位</span><span>🖱️ 拖拽环顾四周</span><span>⌨️ V / ESC 切回第三视角</span>'
-        : '<span>🕹️ 左下角摇杆 / WASD 走位</span><span>👁️ V 第一视角</span><span>⌨️ E / 空格互动</span><span>📖 右上角手账升级</span>';
+        ? '<span>👁️ 第一视角漫步</span><span>🕹️ 摇杆 / WASD + Shift 疾跑</span><span>🖱️ 拖拽环顾四周</span><span>⌨️ V / ESC 切回第三视角</span>'
+        : '<span>🕹️ 摇杆 / WASD 走位</span><span>⚡ Shift 疾跑</span><span>🎣 码头垂钓 · 🍄 采集特调</span><span>📖 右上角手账</span>';
     }
   };
 
   try {
     if (!overlay) throw new Error('Missing overlay canvas');
-    const r3d = new Scene3DRenderer(canvas, overlay, engine, handlePromptChange, handleFpvChange);
+    const r3d = new Scene3DRenderer(
+      canvas,
+      overlay,
+      engine,
+      handlePromptChange,
+      handleFpvChange,
+      () => fishing.open(),
+    );
     renderer = r3d;
     scene3d = r3d;
+
     if (camBtn && camLabel) {
       camLabel.textContent = r3d.getCameraPresetLabel();
       camBtn.addEventListener('click', () => {
@@ -79,6 +94,15 @@ function bootstrap(): void {
         r3d.toggleFirstPerson();
       });
     }
+    if (sprintBtn && sprintLabel) {
+      sprintBtn.addEventListener('click', () => {
+        sprintBtn.blur();
+        audio.unlock();
+        const active = r3d.toggleSprint();
+        sprintBtn.classList.toggle('is-fpv-active', active);
+        sprintLabel.textContent = active ? '疾跑开启 ⚡' : '漫步 / 疾跑';
+      });
+    }
     if (nearbyBtn) {
       nearbyBtn.addEventListener('click', () => {
         nearbyBtn.blur();
@@ -89,6 +113,7 @@ function bootstrap(): void {
     renderer = new CanvasRenderer(canvas, engine);
     if (camBtn) camBtn.hidden = true;
     if (fpvBtn) fpvBtn.hidden = true;
+    if (sprintBtn) sprintBtn.hidden = true;
     if (nearbyBtn) nearbyBtn.hidden = true;
     if (joyBase) joyBase.hidden = true;
     const mmWrap = document.getElementById('valley-minimap');
@@ -119,9 +144,14 @@ function bootstrap(): void {
     const dt = (now - lastTime) / 1000;
     lastTime = now;
 
-    if (scene3d && joystick) {
-      const v = joystick.getVector();
-      scene3d.setJoystickInput(v.x, v.y);
+    fishing.update(Math.min(dt, 0.1));
+
+    if (scene3d) {
+      if (joystick) {
+        const v = joystick.getVector();
+        scene3d.setJoystickInput(v.x, v.y);
+      }
+      scene3d.setFishingVisualState(fishing.getVisualState());
     }
 
     engine.update(dt);

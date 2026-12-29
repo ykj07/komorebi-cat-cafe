@@ -134,6 +134,56 @@ export interface GameSettings {
   lockedWeather: WeatherType | 'auto';
 }
 
+export type ForageKind = 'truffle' | 'blueberry' | 'honeycomb' | 'pinecone';
+
+export type FishId =
+  | 'koi_fry'
+  | 'amber_crucian'
+  | 'sakura_trout'
+  | 'moss_crab'
+  | 'starlight_glass'
+  | 'sunlight_dragon_koi';
+
+export type SpecialBrewId =
+  | 'truffle_latte'
+  | 'berry_souffle'
+  | 'honey_coldbrew'
+  | 'golden_cat_feast';
+
+export interface ForageDef {
+  id: ForageKind;
+  name: string;
+  icon: string;
+  color: string;
+  accent: string;
+  rarity: '常见' | '精选' | '稀有';
+  description: string;
+}
+
+export interface FishDef {
+  id: FishId;
+  name: string;
+  icon: string;
+  rarity: '普通' | '稀有' | '传说';
+  color: string;
+  coinReward: number;
+  heartReward: number;
+  weight: number;
+  sweetZoneWidth: number;
+  lore: string;
+}
+
+export interface SpecialBrewDef {
+  id: SpecialBrewId;
+  name: string;
+  icon: string;
+  ingredients: Partial<Record<ForageKind, number>>;
+  fishCost: number;
+  durationSec: number;
+  buffLabel: string;
+  description: string;
+}
+
 export interface GameSaveState {
   version: number;
   savedAt: number;
@@ -159,6 +209,15 @@ export interface GameSaveState {
   activeQuests: ActiveQuest[];
   questsCompleted: number;
   plots: PlotState[];
+  // v7.0 Valley Foraging, Fishing & Special Kitchen
+  inventory: Record<ForageKind, number>;
+  fishStock: number;
+  fishCaught: Record<string, number>;
+  totalFishCaught: number;
+  totalForaged: number;
+  totalSpecialsBrewed: number;
+  specialBuffId: SpecialBrewId | null;
+  specialBuffRemaining: number;
   stats: GameStats;
   settings: GameSettings;
 }
