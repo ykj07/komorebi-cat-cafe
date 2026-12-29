@@ -65,6 +65,10 @@ export function createInitialSaveState(): GameSaveState {
     totalTargetsDestroyed: 0,
     unlockedEquipment: ['sniper', 'rifle', 'pistol'],
     equipmentLevels: { sniper: 1, rifle: 1, pistol: 1 },
+    ownedKnives: ['tactical'],
+    ownedKnifeSkins: ['steel'],
+    equippedKnife: 'tactical',
+    equippedKnifeSkin: 'steel',
     specialBuffId: null,
     specialBuffRemaining: 0,
     stats: {
@@ -223,6 +227,20 @@ export function sanitizeSaveState(raw: unknown): GameSaveState | null {
       data.equipmentLevels && typeof data.equipmentLevels === 'object'
         ? { ...base.equipmentLevels, ...data.equipmentLevels }
         : { ...base.equipmentLevels },
+    ownedKnives: Array.isArray(data.ownedKnives)
+      ? Array.from(new Set([...base.ownedKnives, ...data.ownedKnives]))
+      : [...base.ownedKnives],
+    ownedKnifeSkins: Array.isArray(data.ownedKnifeSkins)
+      ? Array.from(new Set([...base.ownedKnifeSkins, ...data.ownedKnifeSkins]))
+      : [...base.ownedKnifeSkins],
+    equippedKnife:
+      typeof data.equippedKnife === 'string'
+        ? (data.equippedKnife as GameSaveState['equippedKnife'])
+        : base.equippedKnife,
+    equippedKnifeSkin:
+      typeof data.equippedKnifeSkin === 'string'
+        ? (data.equippedKnifeSkin as GameSaveState['equippedKnifeSkin'])
+        : base.equippedKnifeSkin,
     specialBuffId:
       typeof data.specialBuffId === 'string'
         ? (data.specialBuffId as GameSaveState['specialBuffId'])

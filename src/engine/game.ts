@@ -13,6 +13,7 @@ import {
   WEATHER_META,
   createQuest,
 } from '../data/extras.ts';
+import { getKnifeModelDef, getKnifeSkinDef } from '../data/knives.ts';
 import { RECIPES, getRecipeById } from '../data/recipes.ts';
 import { UPGRADES, getUpgradeById } from '../data/upgrades.ts';
 import { FORAGE_DEFS, getFishById, SPECIAL_BREWS } from '../data/valleyGameplay.ts';
@@ -27,6 +28,8 @@ import type {
   FloatingText,
   ForageKind,
   GameSaveState,
+  KnifeModelId,
+  KnifeSkinId,
   OfflineRewardReport,
   Particle,
   QuestKind,
@@ -966,6 +969,66 @@ export class GameEngine {
     this.pushToast('⚔️', `击败敌人：${name}！`, `缴获战利品 +${coins} 🪙 +${hearts} 💛`);
     this.saveNow();
     this.notify();
+  }
+
+  public getEquippedKnife(): KnifeModelId {
+    return this.state.equippedKnife ?? 'tactical';
+  }
+
+  public getEquippedKnifeSkin(): KnifeSkinId {
+    return this.state.equippedKnifeSkin ?? 'steel';
+  }
+
+  public hasKnifeModel(id: KnifeModelId): boolean {
+    return (this.state.ownedKnives ?? ['tactical']).includes(id);
+  }
+
+  public hasKnifeSkin(id: KnifeSkinId): boolean {
+    return (this.state.ownedKnifeSkins ?? ['steel']).includes(id);
+  }
+
+  public buyOrEquipKnifeModel(id: KnifeModelId): boolean {
+    const def = getKnifeModelDef(id);
+    if (!this.hasKnifeModel(id)) {
+      if (this.state.coins < def.cost) return false;
+      this.audio.unlock();
+      this.state.coins -= def.cost;
+      this.state.ownedKnives.push(id);
+      this.state.equippedKnife = id;
+      this.audio.playCoin();
+      this.audio.playKnifeInspect();
+      this.pushToast(def.icon, `已解锁并装备刀模组：${def.name}！`, `按 8 切刀 · 按 F 体验「${def.inspectLabel}」`);
+    } else {
+      this.audio.unlock();
+      this.state.equippedKnife = id;
+      this.audio.playKnifeInspect();
+      this.pushToast(def.icon, `已切换战刀：${def.name}`, `攻伤 ${def.damage} · 刀距 ${def.reach}m · 按 F 检视转刀`);
+    }
+    this.saveNow();
+    this.notify();
+    return true;
+  }
+
+  public buyOrEquipKnifeSkin(id: KnifeSkinId): boolean {
+    const def = getKnifeSkinDef(id);
+    if (!this.hasKnifeSkin(id)) {
+      if (this.state.coins < def.cost) return false;
+      this.audio.unlock();
+      this.state.coins -= def.cost;
+      this.state.ownedKnifeSkins.push(id);
+      this.state.equippedKnifeSkin = id;
+      this.audio.playCoin();
+      this.audio.playSparkle();
+      this.pushToast('✨', `已购入并装配刀皮：${def.name}！`, `[${def.rarity}] 刀身已实时涂装，按 8 切刀按 F 欣赏！`);
+    } else {
+      this.audio.unlock();
+      this.state.equippedKnifeSkin = id;
+      this.audio.playSparkle();
+      this.pushToast('🎨', `已切换刀皮：${def.name}`, `[${def.rarity}] 涂装已实时应用至当前战刀`);
+    }
+    this.saveNow();
+    this.notify();
+    return true;
   }
 
   public buyOrUpgradeEquipment(id: EquipmentId): boolean {

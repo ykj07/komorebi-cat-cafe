@@ -100,11 +100,26 @@ function bootstrap(): void {
       item === 'pistol' ||
       item === 'shotgun' ||
       item === 'smg';
+    const isKnife = item === 'knife';
     if (weaponActionRow) {
-      weaponActionRow.hidden = !isGun;
+      weaponActionRow.hidden = !isGun && !isKnife;
     }
+    if (ammoPill) ammoPill.hidden = !isGun;
+    if (reloadWeaponBtn) reloadWeaponBtn.hidden = !isGun;
     if (scopeToggleBtn) {
-      scopeToggleBtn.hidden = item !== 'sniper';
+      if (isKnife) {
+        scopeToggleBtn.hidden = false;
+        scopeToggleBtn.classList.remove('is-active');
+        scopeToggleBtn.textContent = '✨ 检视转刀 (F)';
+      } else if (item === 'sniper') {
+        scopeToggleBtn.hidden = false;
+        scopeToggleBtn.textContent = '🔭 开镜 (F)';
+      } else {
+        scopeToggleBtn.hidden = true;
+      }
+    }
+    if (fireWeaponBtn) {
+      fireWeaponBtn.textContent = isKnife ? '🗡️ 斩击' : '💥 开火';
     }
   };
 
@@ -227,14 +242,15 @@ function bootstrap(): void {
           const slot = btn.dataset.slot as HotbarItemId | undefined;
           if (!slot) return;
           r3d.setHotbarItem(slot);
-          // Selecting a firearm automatically invites the player into immersive First-Person View!
+          // Selecting a firearm or melee knife automatically invites the player into immersive First-Person View!
           if (
-            (slot === 'sniper' ||
-              slot === 'rifle' ||
-              slot === 'pistol' ||
-              slot === 'shotgun' ||
-              slot === 'smg') &&
-            engine.hasEquipment(slot) &&
+            (slot === 'knife' ||
+              ((slot === 'sniper' ||
+                slot === 'rifle' ||
+                slot === 'pistol' ||
+                slot === 'shotgun' ||
+                slot === 'smg') &&
+                engine.hasEquipment(slot))) &&
             !r3d.isInFirstPerson()
           ) {
             r3d.setFirstPerson(true);
@@ -250,6 +266,7 @@ function bootstrap(): void {
           btn.classList.toggle('is-locked', !engine.hasEquipment(slot));
         }
       });
+      r3d.syncKnifeAppearance();
     };
     syncHotbarLocks();
     engine.subscribe(syncHotbarLocks);
@@ -263,7 +280,11 @@ function bootstrap(): void {
     if (scopeToggleBtn) {
       scopeToggleBtn.addEventListener('click', () => {
         scopeToggleBtn.blur();
-        r3d.toggleSniperScope();
+        if (r3d.isKnifeEquipped()) {
+          r3d.inspectKnife();
+        } else {
+          r3d.toggleSniperScope();
+        }
       });
     }
     if (vehicleBtn) {

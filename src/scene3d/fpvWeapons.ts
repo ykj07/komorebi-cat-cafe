@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { FirearmId, HotbarItemId } from '../types.ts';
+import type { FirearmId, HotbarItemId, KnifeModelId, KnifeSkinId } from '../types.ts';
 import { instantiateNormalizedGLB } from './glbLoader.ts';
+import { KnifeViewmodelRig } from './knifeViewmodel.ts';
 
 function matte(
   color: THREE.ColorRepresentation,
@@ -109,12 +110,14 @@ export class FpvViewmodelRig {
   private itemHolder = new THREE.Group();
   private muzzleFlash: THREE.Mesh;
   private itemGroups = new Map<HotbarItemId, THREE.Group>();
+  private knifeRig: KnifeViewmodelRig;
 
   private activeItem: HotbarItemId = 'hand';
   private recoil = 0;
   private equipAnim = 0;
   private muzzleTimer = 0;
   private swayPhase = 0;
+  private elapsed = 0;
 
   constructor() {
     this.root.add(this.itemHolder);
@@ -180,6 +183,10 @@ export class FpvViewmodelRig {
     smgG.position.set(0.23, -0.25, -0.48);
     smgG.rotation.set(0.02, -0.04, 0);
     this.registerSlot('smg', smgG);
+
+    // 8. v15.0 Melee Knife Mod + PBR Knife Skins!
+    this.knifeRig = new KnifeViewmodelRig();
+    this.registerSlot('knife', this.knifeRig.root);
 
     this.setItem('hand');
   }
@@ -261,6 +268,18 @@ export class FpvViewmodelRig {
     this.muzzleFlash.scale.setScalar(scale);
   }
 
+  public setKnifeAppearance(modelId: KnifeModelId, skinId: KnifeSkinId): void {
+    this.knifeRig.setKnife(modelId, skinId);
+  }
+
+  public triggerKnifeSlash(): void {
+    this.knifeRig.triggerSlash();
+  }
+
+  public triggerKnifeInspect(): void {
+    this.knifeRig.triggerInspect();
+  }
+
   public getMuzzleWorldPosition(camera: THREE.Camera): THREE.Vector3 {
     const v = new THREE.Vector3(0.24, -0.16, -0.98);
     return v.applyMatrix4(camera.matrixWorld);
@@ -276,6 +295,7 @@ export class FpvViewmodelRig {
     this.root.visible = isFpv && !isScoped;
     if (!this.root.visible) return;
 
+    this.elapsed += dt;
     this.recoil = Math.max(0, this.recoil - dt * 5.2);
     this.equipAnim = Math.max(0, this.equipAnim - dt * 4.2);
 
@@ -284,6 +304,10 @@ export class FpvViewmodelRig {
       if (this.muzzleTimer <= 0) {
         this.muzzleFlash.visible = false;
       }
+    }
+
+    if (this.activeItem === 'knife') {
+      this.knifeRig.update(dt, this.elapsed);
     }
 
     this.swayPhase += dt * (isMoving ? 9.5 : 2.1);

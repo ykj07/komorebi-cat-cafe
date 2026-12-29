@@ -16,7 +16,17 @@ export type GearPassiveId =
 
 export type EquipmentId = FirearmId | GearPassiveId;
 
-export type HotbarItemId = 'hand' | 'rod' | FirearmId;
+export type KnifeModelId = 'tactical' | 'karambit' | 'butterfly' | 'katana';
+
+export type KnifeSkinId =
+  | 'steel'
+  | 'fade'
+  | 'ruby'
+  | 'crimson_web'
+  | 'dragon_gold'
+  | 'frost_amethyst';
+
+export type HotbarItemId = 'hand' | 'rod' | FirearmId | 'knife';
 
 export type TimePhase = 'morning' | 'afternoon' | 'sunset' | 'night';
 
@@ -258,6 +268,10 @@ export interface GameSaveState {
   totalTargetsDestroyed: number;
   unlockedEquipment: EquipmentId[];
   equipmentLevels: Record<string, number>;
+  ownedKnives: KnifeModelId[];
+  ownedKnifeSkins: KnifeSkinId[];
+  equippedKnife: KnifeModelId;
+  equippedKnifeSkin: KnifeSkinId;
   specialBuffId: SpecialBrewId | null;
   specialBuffRemaining: number;
   stats: GameStats;

@@ -2,11 +2,21 @@ import { ACHIEVEMENTS } from '../data/achievements.ts';
 import { CATS } from '../data/cats.ts';
 import { EQUIPMENT_CATALOG, getEquipmentActionCost, isFirearmId } from '../data/equipment.ts';
 import { CAT_ACCESSORIES, POSTCARDS, WEATHER_META } from '../data/extras.ts';
+import { KNIFE_MODELS, KNIFE_SKINS } from '../data/knives.ts';
 import { RECIPES } from '../data/recipes.ts';
 import { BRANCH_META, UPGRADES, getUpgradeById } from '../data/upgrades.ts';
 import { FISH_DEFS, FORAGE_DEFS, FORAGE_LIST, SPECIAL_BREWS } from '../data/valleyGameplay.ts';
 import { GameEngine } from '../engine/game.ts';
-import type { BranchId, CatAccessoryId, EquipmentId, ForageKind, SpecialBrewId, TimePhase } from '../types.ts';
+import type {
+  BranchId,
+  CatAccessoryId,
+  EquipmentId,
+  ForageKind,
+  KnifeModelId,
+  KnifeSkinId,
+  SpecialBrewId,
+  TimePhase,
+} from '../types.ts';
 
 type TabId = 'tree' | 'shop' | 'kitchen' | 'codex' | 'goals' | 'save';
 
@@ -255,6 +265,18 @@ export class UIController {
         const id = actionEl.dataset.id as EquipmentId | undefined;
         if (id) {
           this.engine.buyOrUpgradeEquipment(id);
+          this.renderActivePanel(true);
+        }
+      } else if (action === 'buy-knife-model') {
+        const id = actionEl.dataset.id as KnifeModelId | undefined;
+        if (id) {
+          this.engine.buyOrEquipKnifeModel(id);
+          this.renderActivePanel(true);
+        }
+      } else if (action === 'buy-knife-skin') {
+        const id = actionEl.dataset.id as KnifeSkinId | undefined;
+        if (id) {
+          this.engine.buyOrEquipKnifeSkin(id);
           this.renderActivePanel(true);
         }
       } else if (action === 'craft-special') {
@@ -549,13 +571,87 @@ export class UIController {
       `;
     };
 
+    const eqKnife = this.engine.getEquippedKnife();
+    const eqSkin = this.engine.getEquippedKnifeSkin();
+
+    const knifeModelCards = KNIFE_MODELS.map((k) => {
+      const owned = this.engine.hasKnifeModel(k.id);
+      const equipped = eqKnife === k.id;
+      const canAfford = coins >= k.cost;
+      const btnText = equipped
+        ? '已装备 ✓'
+        : owned
+          ? '立即切换装备'
+          : `购买解锁 (${k.cost} 🪙)`;
+      return `
+        <div class="shop-card ${equipped ? 'is-equipped' : owned ? '' : 'is-unowned'}">
+          <div class="shop-card-head">
+            <span class="shop-icon">${k.icon}</span>
+            <div class="shop-title-wrap">
+              <strong>${k.name} ${equipped ? '<span class="shop-lv-badge is-active">使用中</span>' : owned ? '<span class="shop-lv-badge">已拥有</span>' : '<span class="shop-lv-badge is-new">未解锁</span>'}</strong>
+              <small>${k.tag}</small>
+            </div>
+          </div>
+          <p class="shop-desc">${k.description}</p>
+          <div class="shop-stats-row">
+            <span>⚔️ 伤害 ${k.damage}</span>
+            <span>📏 刀距 ${k.reach}m</span>
+            <span>✨ ${k.inspectLabel}</span>
+          </div>
+          <button
+            type="button"
+            class="${equipped ? 'secondary-btn' : owned ? 'secondary-btn' : 'primary-btn'} full-width"
+            data-action="buy-knife-model"
+            data-id="${k.id}"
+            ${equipped || (!owned && !canAfford) ? 'disabled' : ''}
+          >${btnText}</button>
+        </div>
+      `;
+    }).join('');
+
+    const knifeSkinCards = KNIFE_SKINS.map((s) => {
+      const owned = this.engine.hasKnifeSkin(s.id);
+      const equipped = eqSkin === s.id;
+      const canAfford = coins >= s.cost;
+      const btnText = equipped
+        ? '涂装中 ✓'
+        : owned
+          ? '装配此刀皮'
+          : `购入刀皮 (${s.cost} 🪙)`;
+      return `
+        <div class="knife-skin-card ${equipped ? 'is-equipped' : ''}">
+          <div class="knife-skin-swatch" style="background: ${s.swatchCss}">
+            <span class="knife-skin-rarity">${s.rarity}</span>
+          </div>
+          <div class="knife-skin-meta">
+            <strong>${s.name}</strong>
+            <button
+              type="button"
+              class="${equipped ? 'secondary-btn' : owned ? 'secondary-btn' : 'primary-btn'} compact-btn"
+              data-action="buy-knife-skin"
+              data-id="${s.id}"
+              ${equipped || (!owned && !canAfford) ? 'disabled' : ''}
+            >${btnText}</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
     return `
       <section class="panel-section">
         <div class="section-head">
           <h3>🏪 岛屿装备商店</h3>
           <span class="meta-pill">🪙 ${coins} · 击毁 ${this.engine.state.totalTargetsDestroyed}</span>
         </div>
-        <p class="section-tip">用金币购买新武器（霰弹枪 / 冲锋枪）或强化枪械伤害、弹夹容量与换弹速度；按 <strong>R</strong> 键随时换弹！</p>
+        <p class="section-tip">购买新枪械、<strong>近战刀模组</strong>与<strong>炫彩刀皮</strong>！按 <strong>8</strong> 切刀，按 <strong>F</strong> 欣赏专属转刀/甩刀动画，左键近战斩击敌人！</p>
+      </section>
+      <section class="panel-section">
+        <div class="section-head"><h3>🗡️ 近战刀模组</h3><span class="meta-pill">按键 8 切刀 · F 检视</span></div>
+        <div class="shop-grid">${knifeModelCards}</div>
+      </section>
+      <section class="panel-section">
+        <div class="section-head"><h3>🎨 炫彩刀皮涂装</h3><span class="meta-pill">通用全部刀型</span></div>
+        <div class="knife-skin-grid">${knifeSkinCards}</div>
       </section>
       <section class="panel-section">
         <div class="section-head"><h3>🔫 枪械军火库</h3><span class="meta-pill">按键 3–7 切换</span></div>

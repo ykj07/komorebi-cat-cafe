@@ -392,4 +392,46 @@ export class AudioEngine {
       this.playTone(1046.5, 0.16, 'sine', 0.075, 0.05);
     }
   }
+
+  public playKnifeSlash(): void {
+    if (!this.sfxEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.14);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      ch[i] = (Math.random() * 2 - 1) * Math.sin(t * Math.PI) * 0.8;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, now);
+    bp.frequency.exponentialRampToValueAtTime(680, now + 0.13);
+    bp.Q.value = 1.8;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.18, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(ctx.destination);
+    noise.start(now);
+    this.playTone(880, 0.09, 'triangle', 0.055, 0, 320);
+  }
+
+  public playKnifeHit(crit: boolean): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(crit ? 1480 : 1080, 0.1, 'sawtooth', 0.08, 0, crit ? 520 : 380);
+    this.playTone(crit ? 2100 : 1560, 0.14, 'sine', 0.075, 0.025, crit ? 1320 : 940);
+  }
+
+  public playKnifeInspect(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(1760, 0.06, 'triangle', 0.055, 0, 2340);
+    this.playTone(2637, 0.12, 'sine', 0.05, 0.055, 1980);
+    this.playTone(1320, 0.05, 'square', 0.025, 0.14, 980);
+  }
 }

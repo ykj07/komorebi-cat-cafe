@@ -10,6 +10,7 @@ import {
   type ValleyLandmarkId,
 } from '../engine/game.ts';
 import { isFirearmId } from '../data/equipment.ts';
+import { getKnifeModelDef } from '../data/knives.ts';
 import type { FirearmId, HotbarItemId, TimePhase, WaterZone } from '../types.ts';
 import type { FishingVisualState } from '../ui/fishingGame.ts';
 import { getGroundHeight, MAX_ISLAND_RADIUS, OUTER_ISLAND, resolveWorldCollision } from './collision.ts';
@@ -699,6 +700,10 @@ export class Scene3DRenderer {
       this.reloadTimer = 0;
     }
     this.activeHotbarItem = item;
+    if (item === 'knife') {
+      this.fpvWeapons.setKnifeAppearance(this.engine.getEquippedKnife(), this.engine.getEquippedKnifeSkin());
+      this.engine.audio.playKnifeInspect();
+    }
     this.fpvWeapons.setItem(item);
     if (item !== 'sniper' && this.isScoped) {
       this.setSniperScope(false);
@@ -710,6 +715,21 @@ export class Scene3DRenderer {
       }
     }
     this.onHotbarChange?.(item);
+  }
+
+  public syncKnifeAppearance(): void {
+    this.fpvWeapons.setKnifeAppearance(this.engine.getEquippedKnife(), this.engine.getEquippedKnifeSkin());
+  }
+
+  public isKnifeEquipped(): boolean {
+    return this.activeHotbarItem === 'knife';
+  }
+
+  public inspectKnife(): void {
+    if (this.activeHotbarItem !== 'knife') return;
+    this.engine.audio.unlock();
+    this.engine.audio.playKnifeInspect();
+    this.fpvWeapons.triggerKnifeInspect();
   }
 
   public isWeaponEquipped(): boolean {
@@ -785,13 +805,16 @@ export class Scene3DRenderer {
 
   public setTriggerHeld(held: boolean): void {
     this.isTriggerHeld = held;
-    if (held && this.isWeaponEquipped()) {
+    if (held && (this.isWeaponEquipped() || this.isKnifeEquipped())) {
       this.fireActiveWeapon();
     }
   }
 
-  /** Fires the currently equipped firearm with magazine consumption, multi-pellet spread, and HP damage to targets & wildlife! */
+  /** Fires the currently equipped firearm (or slashes with melee knife!) with damage to targets, wildlife & enemies! */
   public fireActiveWeapon(ndc?: THREE.Vector2): boolean {
+    if (this.activeHotbarItem === 'knife') {
+      return this.slashKnife();
+    }
     if (!isFirearmId(this.activeHotbarItem) || this.fireCooldown > 0) return false;
     const kind: FirearmId = this.activeHotbarItem;
     if (this.reloadingWeapon === kind && this.reloadTimer > 0) return false;
@@ -975,6 +998,131 @@ export class Scene3DRenderer {
 
     if (this.ammoInMag[kind] <= 0) {
       this.startReload();
+    }
+    return true;
+  }
+
+  /** v15.0 Melee Knife Slash against enemies, shooting targets & wildlife within blade reach! */
+  public slashKnife(): boolean {
+    if (this.activeHotbarItem !== 'knife' || this.fireCooldown > 0) return false;
+    const knifeDef = getKnifeModelDef(this.engine.getEquippedKnife());
+    this.engine.audio.unlock();
+    this.engine.audio.playKnifeSlash();
+    this.fpvWeapons.triggerKnifeSlash();
+    this.fireCooldown = knifeDef.cooldown;
+
+    const fwd = new THREE.Vector3();
+    if (this.isFirstPerson) {
+      this.camera.getWorldDirection(fwd);
+      fwd.y = 0;
+    } else {
+      fwd.set(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+    }
+    if (fwd.lengthSq() < 0.001) fwd.set(0, 0, 1);
+    fwd.normalize();
+
+    const isCrit = Math.random() < 0.35;
+    const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.15;
+    const dmg = Math.round(knifeDef.damage * hollowBonus * (isCrit ? 1.5 : 1.0));
+    const reach = knifeDef.reach;
+
+    let anyHit = false;
+    let totalCoins = 0;
+    let bestDist = reach;
+
+    // 1. Check hostile enemies within forward cleave cone
+    for (const mesh of this.enemies.hitMeshes) {
+      if (!mesh.parent || !mesh.parent.visible) continue;
+      const wp = new THREE.Vector3();
+      mesh.getWorldPosition(wp);
+      const dx = wp.x - this.playerPos.x;
+      const dz = wp.z - this.playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > reach) continue;
+      const dot = (dx * fwd.x + dz * fwd.z) / (dist || 1);
+      if (dot < 0.15 && dist > 1.6) continue;
+
+      const eRes = this.enemies.applyHit(mesh, dmg);
+      if (eRes) {
+        anyHit = true;
+        bestDist = Math.min(bestDist, dist);
+        this.engine.audio.playKnifeHit(isCrit || eRes.defeated);
+        this.spawn3DBurst(wp, isCrit ? 0xffe066 : 0x72f2ff, eRes.defeated ? 24 : 12);
+        if (eRes.defeated) {
+          this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
+          totalCoins += eRes.bountyCoins;
+        }
+        this.damagePopups3D.push({
+          pos: wp.clone().add(new THREE.Vector3(0, 0.7, 0)),
+          text: eRes.defeated ? `🗡️ -${dmg} 斩杀!` : isCrit ? `⚡ -${dmg} 暴击` : `-${dmg}`,
+          color: eRes.defeated ? '#ffdf5e' : isCrit ? '#72f2ff' : '#ff6b6b',
+          crit: isCrit || eRes.defeated,
+          life: 0,
+          maxLife: 0.95,
+        });
+      }
+    }
+
+    // 2. Check close-range shooting targets & wildlife
+    const closeMeshes = [
+      ...this.shootingRange.getShootableMeshes(),
+      ...this.wildlife.getShootableMeshes(),
+    ];
+    for (const mesh of closeMeshes) {
+      if (!mesh.visible) continue;
+      const wp = new THREE.Vector3();
+      mesh.getWorldPosition(wp);
+      const dx = wp.x - this.playerPos.x;
+      const dz = wp.z - this.playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > reach) continue;
+      const dot = (dx * fwd.x + dz * fwd.z) / (dist || 1);
+      if (dot < 0.15 && dist > 1.6) continue;
+
+      const data = mesh.userData as { targetId?: number; wildlifeId?: string };
+      if (data.wildlifeId !== undefined) {
+        const wRes = this.wildlife.damageWildlife(data.wildlifeId, dmg);
+        if (wRes) {
+          anyHit = true;
+          bestDist = Math.min(bestDist, dist);
+          this.engine.audio.playKnifeHit(isCrit || wRes.destroyed);
+          this.spawn3DBurst(wp, 0x72f2ff, 12);
+          const res = this.engine.recordTargetHit(isCrit, dist, wRes.label, 'pistol', wRes.destroyed, wRes.bountyMult);
+          totalCoins += res.coins;
+          this.damagePopups3D.push({
+            pos: wp.clone().add(new THREE.Vector3(0, 0.55, 0)),
+            text: wRes.destroyed ? `🗡️ -${dmg} 捕获!` : `-${dmg}`,
+            color: wRes.destroyed ? '#ffdf5e' : '#72f2ff',
+            crit: isCrit || wRes.destroyed,
+            life: 0,
+            maxLife: 0.9,
+          });
+          break;
+        }
+      } else if (data.targetId !== undefined) {
+        const tRes = this.shootingRange.damageTarget(data.targetId, dmg);
+        if (tRes) {
+          anyHit = true;
+          bestDist = Math.min(bestDist, dist);
+          this.engine.audio.playKnifeHit(isCrit || tRes.destroyed);
+          this.spawn3DBurst(wp, 0xffe066, 12);
+          const res = this.engine.recordTargetHit(isCrit, dist, tRes.entry.label, 'pistol', tRes.destroyed, tRes.entry.bountyMult);
+          totalCoins += res.coins;
+          this.damagePopups3D.push({
+            pos: wp.clone().add(new THREE.Vector3(0, 0.55, 0)),
+            text: tRes.destroyed ? `🗡️ -${dmg} 斩断!` : `-${dmg}`,
+            color: tRes.destroyed ? '#ffdf5e' : '#72f2ff',
+            crit: isCrit || tRes.destroyed,
+            life: 0,
+            maxLife: 0.9,
+          });
+          break;
+        }
+      }
+    }
+
+    if (anyHit) {
+      this.onHitMarker?.(isCrit, totalCoins, bestDist);
     }
     return true;
   }
@@ -1350,6 +1498,9 @@ export class Scene3DRenderer {
       } else if (e.key === '7') {
         this.setHotbarItem('smg');
         return;
+      } else if (e.key === '8') {
+        this.setHotbarItem('knife');
+        return;
       } else if (e.code === 'KeyR' || lowerKey === 'r') {
         if (this.isWeaponEquipped()) {
           e.preventDefault();
@@ -1357,7 +1508,10 @@ export class Scene3DRenderer {
         }
         return;
       } else if (e.code === 'KeyF' || lowerKey === 'f') {
-        if (this.activeHotbarItem === 'sniper' || this.isScoped) {
+        if (this.activeHotbarItem === 'knife') {
+          e.preventDefault();
+          this.inspectKnife();
+        } else if (this.activeHotbarItem === 'sniper' || this.isScoped) {
           e.preventDefault();
           this.toggleSniperScope();
         }
@@ -1462,8 +1616,8 @@ export class Scene3DRenderer {
         if (e.pointerType === 'mouse' && !this.isPointerLocked) {
           this.requestFpvPointerLock();
         }
-        if (this.isWeaponEquipped() && e.button === 0) {
-          // Hold left-click for continuous full-auto fire!
+        if ((this.isWeaponEquipped() || this.isKnifeEquipped()) && e.button === 0) {
+          // Hold left-click for continuous full-auto fire or continuous melee slash!
           this.isTriggerHeld = true;
           this.fireActiveWeapon();
         }
@@ -1767,7 +1921,7 @@ export class Scene3DRenderer {
     if (this.fireCooldown > 0) {
       this.fireCooldown = Math.max(0, this.fireCooldown - safeDt);
     }
-    if (this.isTriggerHeld && this.isWeaponEquipped() && this.fireCooldown <= 0) {
+    if (this.isTriggerHeld && (this.isWeaponEquipped() || this.isKnifeEquipped()) && this.fireCooldown <= 0) {
       this.fireActiveWeapon();
     }
 
@@ -1947,7 +2101,11 @@ export class Scene3DRenderer {
       this.keysPressed.has('ShiftLeft') ||
       this.keysPressed.has('ShiftRight');
 
-    const walkSpeed = (this.isFirstPerson ? 5.2 : 5.6) * this.engine.getMoveSpeedMultiplier();
+    const knifeSpeedMult =
+      this.activeHotbarItem === 'knife'
+        ? 1 + getKnifeModelDef(this.engine.getEquippedKnife()).speedBonus
+        : 1;
+    const walkSpeed = (this.isFirstPerson ? 5.2 : 5.6) * this.engine.getMoveSpeedMultiplier() * knifeSpeedMult;
     const runSpeed = walkSpeed * 1.62;
     const targetSpeed = isSprinting ? runSpeed : walkSpeed;
     const rawLen = Math.hypot(inputForward, inputRight);
