@@ -1473,24 +1473,24 @@ export function buildEnvironmentAndPatio(): {
 } {
   const group = new THREE.Group();
 
-  // Expanded v11.0 Painterly Dappled Meadow Valley Floor (Radius 86 — vast open island!)
+  // Expanded v12.0 Painterly Dappled Meadow Mega-Island Floor (Radius 124!)
   const grassTex = createGrassTexture();
-  grassTex.repeat.set(22, 22);
+  grassTex.repeat.set(30, 30);
   const grassBump = createGrassBumpTexture();
-  grassBump.repeat.set(22, 22);
+  grassBump.repeat.set(30, 30);
   const groundMat = new THREE.MeshStandardMaterial({
     map: grassTex,
     bumpMap: grassBump,
-    bumpScale: 0.045,
+    bumpScale: 0.05,
     color: 0xffffff,
     roughness: 0.94,
   });
-  const ground = new THREE.Mesh(new THREE.CylinderGeometry(86, 88, 1.8, 72), groundMat);
+  const ground = new THREE.Mesh(new THREE.CylinderGeometry(124, 128, 1.8, 84), groundMat);
   ground.position.set(0, -0.9, 0);
   ground.receiveShadow = true;
   group.add(ground);
 
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(86.4, 82, 2.8, 72), matte('#7a5b42', 0.98));
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(124.5, 118, 2.8, 84), matte('#7a5b42', 0.98));
   rim.position.set(0, -3.1, 0);
   group.add(rim);
 

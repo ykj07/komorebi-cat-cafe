@@ -261,10 +261,15 @@ function bootstrap(): void {
       });
     }
     if (fireWeaponBtn) {
-      fireWeaponBtn.addEventListener('click', () => {
+      fireWeaponBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
         fireWeaponBtn.blur();
-        r3d.fireActiveWeapon();
+        r3d.setTriggerHeld(true);
       });
+      const stopAutoFire = () => r3d.setTriggerHeld(false);
+      fireWeaponBtn.addEventListener('pointerup', stopAutoFire);
+      fireWeaponBtn.addEventListener('pointerleave', stopAutoFire);
+      fireWeaponBtn.addEventListener('pointercancel', stopAutoFire);
     }
   } catch {
     renderer = new CanvasRenderer(canvas, engine);

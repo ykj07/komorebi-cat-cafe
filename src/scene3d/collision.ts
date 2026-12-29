@@ -14,8 +14,8 @@ export interface CircleObstacle {
   r: number;
 }
 
-/** Expanded v11.0 sunlit island walkable radius (over 2x walkable area!) */
-export const MAX_ISLAND_RADIUS = 54.0;
+/** Expanded v12.0 sunlit mega-island walkable radius (4x original valley!) */
+export const MAX_ISLAND_RADIUS = 74.0;
 
 /** Single source of truth for the walkable arched wooden footbridge over the eastern stream */
 export const BRIDGE_CONFIG = {

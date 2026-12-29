@@ -204,6 +204,7 @@ export class Scene3DRenderer {
   private activeHotbarItem: HotbarItemId = 'hand';
   private isScoped = false;
   private fireCooldown = 0;
+  private isTriggerHeld = false;
   private currentAimRangeMeters = 0;
   private ammoInMag: Record<FirearmId, number> = {
     sniper: 5,
@@ -339,9 +340,9 @@ export class Scene3DRenderer {
 
     this.scene = new THREE.Scene();
     this.scene.background = this.curBgColor.clone();
-    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0052);
+    this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0034);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.12, 260);
+    this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.12, 440);
     const p = CAMERA_PRESETS.follow;
     this.camera.position.set(...p.pos);
     // Attach camera to scene so First-Person 3D Weapons & Fishing Rod viewmodels render cleanly!
@@ -767,7 +768,14 @@ export class Scene3DRenderer {
     return this.isScoped;
   }
 
-  /** Fires the currently equipped firearm with magazine consumption, multi-pellet spread, and HP damage! */
+  public setTriggerHeld(held: boolean): void {
+    this.isTriggerHeld = held;
+    if (held && this.isWeaponEquipped()) {
+      this.fireActiveWeapon();
+    }
+  }
+
+  /** Fires the currently equipped firearm with magazine consumption, multi-pellet spread, and HP damage to targets & wildlife! */
   public fireActiveWeapon(ndc?: THREE.Vector2): boolean {
     if (!isFirearmId(this.activeHotbarItem) || this.fireCooldown > 0) return false;
     const kind: FirearmId = this.activeHotbarItem;
@@ -807,24 +815,64 @@ export class Scene3DRenderer {
     let anyCritOrKill = false;
     let lastDist = 0;
 
+    const shootableMeshes = [
+      ...this.shootingRange.getShootableMeshes(),
+      ...this.wildlife.getShootableMeshes(),
+    ];
+
     for (let p = 0; p < stats.pellets; p++) {
       const jitterX = stats.spread > 0 ? (Math.random() - 0.5) * 2 * stats.spread : 0;
       const jitterY = stats.spread > 0 ? (Math.random() - 0.5) * 2 * stats.spread : 0;
       const rayNdc = new THREE.Vector2(baseNdc.x + jitterX, baseNdc.y + jitterY);
       this.raycaster.setFromCamera(rayNdc, this.camera);
 
-      const targetHits = this.raycaster.intersectObjects(this.shootingRange.getShootableMeshes(), false);
+      const targetHits = this.raycaster.intersectObjects(shootableMeshes, false);
       if (targetHits.length > 0) {
         anyHit = true;
         const hit = targetHits[0];
-        const data = hit.object.userData as { targetId?: number; isBullseye?: boolean };
+        const data = hit.object.userData as {
+          targetId?: number;
+          wildlifeId?: string;
+          isBullseye?: boolean;
+        };
         const distMeters = Math.max(1, hit.distance);
         lastDist = distMeters;
         const isBullseye = Boolean(data.isBullseye);
         this.shootingRange.spawnTracer(origin, hit.point, isBullseye ? 0xffd24a : 0xfff3b0);
         this.spawn3DBurst(hit.point, isBullseye ? 0xffd54a : 0xf06553, isBullseye ? 12 : 6);
 
-        if (data.targetId !== undefined) {
+        if (data.wildlifeId !== undefined) {
+          const dmg = Math.round(stats.damage * (isBullseye ? 1.5 : 1.0));
+          const wRes = this.wildlife.damageWildlife(data.wildlifeId, dmg);
+          if (wRes) {
+            if (wRes.destroyed) {
+              this.spawn3DBurst(hit.point, 0xffd24a, 20);
+            }
+            this.damagePopups3D.push({
+              pos: hit.point.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.5, 0)),
+              text: wRes.destroyed ? `💥 -${dmg} 捕获赏金!` : `-${dmg}`,
+              color: wRes.destroyed ? '#ffdf5e' : '#ff6b6b',
+              crit: wRes.destroyed,
+              life: 0,
+              maxLife: 0.95,
+            });
+            this.shootCombo = Math.min(8, this.shootCombo + 1);
+            this.shootComboTimer = 6.0;
+            const res = this.engine.recordTargetHit(
+              isBullseye,
+              distMeters,
+              wRes.label,
+              kind,
+              wRes.destroyed,
+              wRes.bountyMult,
+            );
+            const comboBonus =
+              this.shootCombo > 1 ? Math.round(res.coins * (this.shootCombo - 1) * 0.2) : 0;
+            if (comboBonus > 0) this.engine.state.coins += comboBonus;
+            totalHitCoins += res.coins + comboBonus;
+            if (wRes.destroyed || this.shootCombo >= 3) anyCritOrKill = true;
+          }
+        } else if (data.targetId !== undefined) {
           const dmg = Math.round(stats.damage * (isBullseye ? 2.0 : 1.0));
           const dmgRes = this.shootingRange.damageTarget(data.targetId, dmg);
           if (dmgRes) {
@@ -868,7 +916,7 @@ export class Scene3DRenderer {
       } else {
         const endPoint = this.raycaster.ray.origin
           .clone()
-          .add(this.raycaster.ray.direction.clone().multiplyScalar(85));
+          .add(this.raycaster.ray.direction.clone().multiplyScalar(110));
         this.shootingRange.spawnTracer(origin, endPoint, 0xffeaa0);
       }
     }
@@ -1200,6 +1248,7 @@ export class Scene3DRenderer {
     window.addEventListener('blur', () => {
       this.keysPressed.clear();
       this.isDraggingFpv = false;
+      this.isTriggerHeld = false;
       this.lastHoverPos = null;
     });
 
@@ -1236,6 +1285,11 @@ export class Scene3DRenderer {
         if (e.pointerType === 'mouse' && !this.isPointerLocked) {
           this.requestFpvPointerLock();
         }
+        if (this.isWeaponEquipped() && e.button === 0) {
+          // Hold left-click for continuous full-auto fire!
+          this.isTriggerHeld = true;
+          this.fireActiveWeapon();
+        }
         this.isDraggingFpv = true;
         this.lastDragPos = { x: e.clientX, y: e.clientY };
         this.webglCanvas.style.cursor = this.isPointerLocked ? 'none' : 'crosshair';
@@ -1244,6 +1298,8 @@ export class Scene3DRenderer {
 
     window.addEventListener('pointerup', (e) => {
       if (e.button === 2) return;
+      const wasAutoFiring = this.isTriggerHeld;
+      this.isTriggerHeld = false;
       if (this.isDraggingFpv) {
         this.isDraggingFpv = false;
         this.webglCanvas.style.cursor = this.isPointerLocked
@@ -1252,6 +1308,7 @@ export class Scene3DRenderer {
             ? 'crosshair'
             : 'grab';
       }
+      if (wasAutoFiring) return;
       if (!this.isPointerLocked && e.target !== this.webglCanvas) return;
       if (!this.isPointerLocked) {
         const dist = Math.hypot(
@@ -1532,6 +1589,9 @@ export class Scene3DRenderer {
     }
     if (this.fireCooldown > 0) {
       this.fireCooldown = Math.max(0, this.fireCooldown - safeDt);
+    }
+    if (this.isTriggerHeld && this.isWeaponEquipped() && this.fireCooldown <= 0) {
+      this.fireActiveWeapon();
     }
 
     const playerGroundY = getGroundHeight(this.playerPos.x, this.playerPos.z);
@@ -2686,6 +2746,42 @@ export class Scene3DRenderer {
       ctx.fillStyle = fillCol;
       if (ratio > 0) {
         this.roundRect(ctx, -bw / 2, -bh / 2, Math.max(3, bw * ratio), bh, 3);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 5.55 Wildlife Animal & Bird HP Bars
+    for (const w of this.wildlife.getHpEntries()) {
+      const dist = this.camera.position.distanceTo(w.pos);
+      if (!w.damaged && !holdingGun && dist > 30) continue;
+      if (dist > (holdingGun ? 78 : 42)) continue;
+      const barWorld = new THREE.Vector3(w.pos.x, w.pos.y + w.barHeight, w.pos.z);
+      const pt = this.projectToScreen(barWorld);
+      if (!pt.visible) continue;
+
+      const ratio = Math.max(0, Math.min(1, w.hp / w.maxHp));
+      const bw = 54;
+      const bh = 5.5;
+      const fillCol = ratio > 0.55 ? '#72db82' : ratio > 0.25 ? '#f5b841' : '#eb5757';
+
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.scale(dpr, dpr);
+      if (w.damaged || (holdingGun && dist < 44) || dist < 24) {
+        ctx.font = '600 10px "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(20, 14, 10, 0.72)';
+        ctx.fillText(`${w.label} ${w.hp}/${w.maxHp}`, 0, -bh - 2.5);
+        ctx.fillStyle = '#fff9ec';
+        ctx.fillText(`${w.label} ${w.hp}/${w.maxHp}`, -0.5, -bh - 3);
+      }
+      ctx.fillStyle = 'rgba(24, 18, 14, 0.72)';
+      this.roundRect(ctx, -bw / 2 - 1.2, -bh / 2 - 1.2, bw + 2.4, bh + 2.4, 3.5);
+      ctx.fill();
+      ctx.fillStyle = fillCol;
+      if (ratio > 0) {
+        this.roundRect(ctx, -bw / 2, -bh / 2, Math.max(3, bw * ratio), bh, 2.5);
         ctx.fill();
       }
       ctx.restore();

@@ -748,6 +748,187 @@ export function buildWorldExpansion(): WorldExpansionRig {
     waterGroup.add(tGroup);
   });
 
+  // v12.0 Mega-Island Outer Groves (NW Sakura Pine Forest, NE Maple Canyon, SW & SE Coastal Groves)
+  const megaIslandTrees: Array<[number, number, string, number]> = [
+    [-58, -32, 'sakura_tree_hd.glb', 6.8],
+    [-62, -16, 'pine_tree_hd.glb', 8.2],
+    [-58, 6, 'oak_tree_hd.glb', 7.4],
+    [-52, 22, 'palm_tree_hd.glb', 7.2],
+    [-42, -52, 'pine_tree_hd.glb', 8.4],
+    [-22, -58, 'sakura_tree_hd.glb', 6.9],
+    [14, -58, 'maple_tree_hd.glb', 7.6],
+    [38, -52, 'pine_tree_hd.glb', 8.0],
+    [56, -34, 'maple_tree_hd.glb', 7.8],
+    [62, -14, 'oak_tree_hd.glb', 7.5],
+    [58, 8, 'maple_tree_hd.glb', 7.2],
+    [50, 22, 'palm_tree_hd.glb', 7.4],
+  ];
+  megaIslandTrees.forEach(([tx, tz, glb, h], idx) => {
+    const tGroup = new THREE.Group();
+    tGroup.position.set(tx, 0, tz);
+    swapWithHighPolyGLB(tGroup, [], glb, {
+      targetHeight: h,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: idx * 1.15,
+    });
+    waterGroup.add(tGroup);
+  });
+
+  // v12.0 Lush HD Forest Ferns, Blooming Rose Bushes, Mossy Fallen Logs & Outdoor Picnic Tables
+  const fernSpots: Array<[number, number, number]> = [
+    [-14.5, -15.2, 1.35],
+    [-18.8, -6.4, 1.25],
+    [-26.5, -14.0, 1.5],
+    [-32.0, 4.5, 1.4],
+    [14.2, -12.8, 1.3],
+    [24.2, -12.5, 1.45],
+    [29.0, 2.5, 1.35],
+    [34.5, -18.0, 1.55],
+    [-6.5, -24.5, 1.4],
+    [8.2, -23.0, 1.35],
+    [-42.0, -10.0, 1.6],
+    [40.0, -4.0, 1.55],
+    [-22.0, 16.5, 1.3],
+    [13.5, 15.0, 1.25],
+  ];
+  fernSpots.forEach(([fx, fz, fs], idx) => {
+    const g = new THREE.Group();
+    g.position.set(fx, 0, fz);
+    swapWithHighPolyGLB(g, [], 'fern_hd.glb', {
+      targetMaxDim: fs,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: idx * 1.3,
+    });
+    waterGroup.add(g);
+  });
+
+  const roseSpots: Array<[number, number, number]> = [
+    [-7.8, -4.8, 1.25],
+    [11.4, 4.4, 1.3],
+    [-11.8, 5.2, 1.25],
+    [13.6, -7.2, 1.35],
+    [-5.2, -13.2, 1.3],
+    [26.0, 12.2, 1.35],
+    [-20.5, -20.5, 1.4],
+    [32.0, 14.0, 1.4],
+  ];
+  roseSpots.forEach(([rx, rz, rs], idx) => {
+    const g = new THREE.Group();
+    g.position.set(rx, 0, rz);
+    swapWithHighPolyGLB(g, [], 'rose_bush_hd.glb', {
+      targetMaxDim: rs,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: idx * 1.1,
+    });
+    waterGroup.add(g);
+  });
+
+  const logSpots: Array<[number, number, number]> = [
+    [-29.0, -18.5, 0.45],
+    [-44.0, 4.0, 1.2],
+    [33.5, -15.5, -0.6],
+    [44.0, 11.5, 0.85],
+    [-16.0, -34.0, 0.25],
+  ];
+  logSpots.forEach(([lx, lz, rotY]) => {
+    const g = new THREE.Group();
+    g.position.set(lx, 0, lz);
+    swapWithHighPolyGLB(g, [], 'fallen_log_hd.glb', {
+      targetMaxDim: 3.6,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY,
+    });
+    waterGroup.add(g);
+  });
+
+  const picnicSpots: Array<[number, number, number]> = [
+    [-22.5, 11.5, 0.2],
+    [31.5, 6.5, -0.35],
+    [-16.5, -28.0, 0.1],
+    [12.0, 23.5, -0.15],
+  ];
+  picnicSpots.forEach(([px, pz, rotY]) => {
+    const g = new THREE.Group();
+    g.position.set(px, 0, pz);
+    swapWithHighPolyGLB(g, [], 'picnic_table_hd.glb', {
+      targetMaxDim: 2.85,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY,
+    });
+    waterGroup.add(g);
+  });
+
+  // v12.0 Lush Instanced 3D Meadow Grass Tufts (340) & Colorful Wildflower Blooms (140)
+  {
+    const tuftGeo = createSplayedGrassTuftGeometry();
+    const tuftMat = new THREE.MeshStandardMaterial({
+      color: '#6ea856',
+      roughness: 0.88,
+      side: THREE.DoubleSide,
+    });
+    const outerGrassInst = new THREE.InstancedMesh(tuftGeo, tuftMat, 340);
+    const dObj = new THREE.Object3D();
+    const cTmp = new THREE.Color();
+    const gPal = ['#72ad58', '#80ba61', '#5f9a4b', '#8dc46a'];
+    let gIdx = 0;
+    for (let i = 0; i < 600 && gIdx < 340; i++) {
+      const ang = i * 2.39996;
+      const rad = 11.5 + Math.sqrt(i / 600) * 56;
+      const gx = Math.cos(ang) * rad;
+      const gz = Math.sin(ang) * rad;
+      if (gz > 24.5) continue;
+      if (gx > -6.5 && gx < 10.5 && gz > -9.5 && gz < 7.0) continue;
+      if (gx > 14.5 && gx < 23.5) continue;
+      dObj.position.set(gx, 0.02, gz);
+      dObj.rotation.set(0, (i * 1.7) % (Math.PI * 2), 0);
+      const sc = 0.75 + (i % 5) * 0.14;
+      dObj.scale.set(sc, sc * (0.85 + (i % 3) * 0.18), sc);
+      dObj.updateMatrix();
+      outerGrassInst.setMatrixAt(gIdx, dObj.matrix);
+      cTmp.set(gPal[i % gPal.length]);
+      outerGrassInst.setColorAt(gIdx, cTmp);
+      gIdx++;
+    }
+    outerGrassInst.count = gIdx;
+    outerGrassInst.instanceMatrix.needsUpdate = true;
+    if (outerGrassInst.instanceColor) outerGrassInst.instanceColor.needsUpdate = true;
+    outerGrassInst.receiveShadow = true;
+    waterGroup.add(outerGrassInst);
+
+    const outerFlowerGeo = new THREE.DodecahedronGeometry(0.11, 0);
+    const outerFlowerMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 });
+    const outerFlowerInst = new THREE.InstancedMesh(outerFlowerGeo, outerFlowerMat, 140);
+    const flowerColors = ['#fff7d6', '#ffd1dc', '#ffe066', '#d8b4f8', '#9be0ff'];
+    let fIdx = 0;
+    for (let i = 0; i < 320 && fIdx < 140; i++) {
+      const ang = i * 2.39996 + 0.7;
+      const rad = 12.0 + Math.sqrt(i / 320) * 50;
+      const fx = Math.cos(ang) * rad;
+      const fz = Math.sin(ang) * rad;
+      if (fz > 23.5) continue;
+      if (fx > -6.5 && fx < 10.5 && fz > -9.5 && fz < 7.0) continue;
+      if (fx > 14.5 && fx < 23.5) continue;
+      dObj.position.set(fx, 0.12, fz);
+      dObj.rotation.set(i * 0.4, i * 0.9, 0);
+      const sc = 0.7 + (i % 4) * 0.16;
+      dObj.scale.set(sc, sc * 0.65, sc);
+      dObj.updateMatrix();
+      outerFlowerInst.setMatrixAt(fIdx, dObj.matrix);
+      cTmp.set(flowerColors[i % flowerColors.length]);
+      outerFlowerInst.setColorAt(fIdx, cTmp);
+      fIdx++;
+    }
+    outerFlowerInst.count = fIdx;
+    outerFlowerInst.instanceMatrix.needsUpdate = true;
+    if (outerFlowerInst.instanceColor) outerFlowerInst.instanceColor.needsUpdate = true;
+    waterGroup.add(outerFlowerInst);
+  }
+
   const reedSpots: Array<[number, number]> = [
     [16.2, -25.2],
     [21.6, -24.0],
