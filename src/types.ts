@@ -27,12 +27,19 @@ export type KnifeModelId =
 
 export type KnifeSkinId =
   | 'steel'
-  | 'fade'
+  | 'blue_gem'
+  | 'marble_fade'
+  | 'rgx_cyber'
+  | 'kuronami'
+  | 'reaver'
+  | 'champions_gold'
+  | 'printstream'
   | 'ruby'
+  | 'emerald'
+  | 'fade'
   | 'crimson_web'
   | 'dragon_gold'
   | 'frost_amethyst'
-  | 'emerald'
   | 'sakura_neon';
 
 export type HotbarItemId = 'hand' | 'rod' | FirearmId | 'knife';

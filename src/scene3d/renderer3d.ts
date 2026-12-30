@@ -218,7 +218,10 @@ export class Scene3DRenderer {
     whirlwind: 0,
     heal_nova: 0,
     thunder_storm: 0,
+    meteor: 0,
+    blade_domain: 0,
   };
+  private battleFuryTimer = 0;
   private playerEmoteDuration = 1.5;
   private fishingBobber: THREE.Group;
   private fishingVisual: FishingVisualState = { active: false, biting: false, zone: 'freshwater' };
@@ -1426,12 +1429,13 @@ export class Scene3DRenderer {
     return { ...this.skillCooldowns };
   }
 
-  /** v17.0–v18.0 Cast one of the 4 Active Combat & Exploration Skills (Q/C/X/Z)! */
+  /** v17.0–v19.0 Cast one of the 6 Active Combat & Exploration Skills (Q/C/X/Z/T/U)! */
   public castSkill(id: SkillId): boolean {
     if (this.skillCooldowns[id] > 0.05) return false;
     const def = getSkillDef(id);
     this.skillCooldowns[id] = Number((def.cooldownSec * this.engine.getSkillCooldownMultiplier()).toFixed(2));
-    const skillPow = this.engine.getSkillPowerMultiplier();
+    const furyMult = this.battleFuryTimer > 0 ? 1.35 : 1.0;
+    const skillPow = this.engine.getSkillPowerMultiplier() * furyMult;
     this.engine.audio.unlock();
 
     const fwd = new THREE.Vector3();
@@ -1448,28 +1452,43 @@ export class Scene3DRenderer {
       this.engine.audio.playSkillDash();
       this.skillVfx.spawnDashRing(this.playerPos, Math.atan2(fwd.x, fwd.z));
       if (this.activeVehicle === 'none') {
-        // Step smoothly forward 7.5m resolving collisions so player never clips walls!
-        for (let s = 0; s < 5; s++) {
+        for (let s = 0; s < 6; s++) {
           const next = resolveWorldCollision(
-            this.playerPos.x + fwd.x * 1.5,
-            this.playerPos.z + fwd.z * 1.5,
+            this.playerPos.x + fwd.x * 1.58,
+            this.playerPos.z + fwd.z * 1.58,
             0.58,
           );
           this.playerPos.x = next.x;
           this.playerPos.z = next.z;
         }
         this.playerPos.y = getGroundHeight(this.playerPos.x, this.playerPos.z);
-        this.playerHop = 0.6;
+        this.playerHop = 0.65;
       } else {
-        // Turbo boost in vehicle!
         const v = this.activeVehicle === 'boat' ? this.vehicles.boat : this.vehicles.car;
-        v.speed = Math.max(v.speed, 22);
+        v.speed = Math.max(v.speed, 26);
       }
-      this.spawn3DBurst(
-        new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.1, this.playerPos.z),
-        0x5cf2ff,
-        16,
-      );
+      // v19.0 Wind-Slice AoE along dash landing!
+      const dashDmg = Math.round(95 * skillPow);
+      for (const mesh of this.enemies.hitMeshes) {
+        if (!mesh.parent || !mesh.parent.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        if (Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z) <= 5.2) {
+          const eRes = this.enemies.applyHit(mesh, dashDmg);
+          if (eRes) {
+            if (eRes.defeated) this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
+            this.damagePopups3D.push({
+              pos: wp.clone().add(new THREE.Vector3(0, 0.8, 0)),
+              text: `💨 -${dashDmg}`,
+              color: '#5cf2ff',
+              crit: true,
+              life: 0,
+              maxLife: 0.9,
+            });
+          }
+        }
+      }
+      this.spawn3DBurst(new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.1, this.playerPos.z), 0x5cf2ff, 20);
       return true;
     }
 
@@ -1480,9 +1499,9 @@ export class Scene3DRenderer {
         this.fpvWeapons.triggerKnifeSlash(true);
       }
       const knifeBase = getKnifeModelDef(this.engine.getEquippedKnife()).damage;
-      const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.15;
-      const dmg = Math.round((85 + knifeBase * 0.85) * hollowBonus * skillPow);
-      const radius = 6.8;
+      const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.18;
+      const dmg = Math.round((150 + knifeBase * 1.15) * hollowBonus * skillPow);
+      const radius = 8.5;
       let hits = 0;
       let totalCoins = 0;
 
@@ -1494,7 +1513,7 @@ export class Scene3DRenderer {
         const eRes = this.enemies.applyHit(mesh, dmg);
         if (eRes) {
           hits++;
-          this.spawn3DBurst(wp, 0xff78b6, eRes.defeated ? 24 : 12);
+          this.spawn3DBurst(wp, 0xff78b6, eRes.defeated ? 26 : 14);
           if (eRes.defeated) {
             this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
             totalCoins += eRes.bountyCoins;
@@ -1533,48 +1552,44 @@ export class Scene3DRenderer {
       this.engine.audio.playSkillHeal();
       this.skillVfx.spawnHealNova(this.playerPos);
       const maxHp = this.engine.getMaxPlayerHp();
-      const healAmt = Math.round(65 * skillPow);
+      const healAmt = Math.round(100 * skillPow);
       const healed = Math.min(healAmt, maxHp - this.playerHp);
       this.playerHp = Math.min(maxHp, this.playerHp + healAmt);
+      this.battleFuryTimer = 8.0; // 8s Battle Fury (+35% dmg, +20% speed!)
       this.engine.grantEmoteBonus(2);
       this.damagePopups3D.push({
         pos: new THREE.Vector3(this.playerPos.x, this.playerPos.y + 2.1, this.playerPos.z),
-        text: healed > 0 ? `💚 +${Math.round(healed)} HP` : '💚 生命已满!',
+        text: healed > 0 ? `💚 +${Math.round(healed)} HP · 战意+35%!` : '💚 战意狂飙 +35%伤!',
         color: '#52e88a',
         crit: true,
         life: 0,
-        maxLife: 1.05,
+        maxLife: 1.2,
       });
-      this.spawn3DBurst(
-        new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.2, this.playerPos.z),
-        0x63f59b,
-        20,
-      );
+      this.spawn3DBurst(new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.2, this.playerPos.z), 0x63f59b, 24);
       return true;
     }
 
     if (id === 'thunder_storm') {
       this.engine.audio.playSkillThunder();
       const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.2;
-      const dmg = Math.round(180 * hollowBonus * skillPow);
+      const dmg = Math.round(280 * hollowBonus * skillPow);
 
-      // Find up to 3 nearest live enemies within 26m
       const candidates: Array<{ mesh: THREE.Object3D; pos: THREE.Vector3; dist: number }> = [];
       for (const mesh of this.enemies.hitMeshes) {
         if (!mesh.parent || !mesh.parent.visible) continue;
         const wp = new THREE.Vector3();
         mesh.getWorldPosition(wp);
         const dist = Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z);
-        if (dist <= 26) candidates.push({ mesh, pos: wp, dist });
+        if (dist <= 32) candidates.push({ mesh, pos: wp, dist });
       }
       candidates.sort((a, b) => a.dist - b.dist);
-      const struck = candidates.slice(0, 3);
+      const struck = candidates.slice(0, 5);
 
       let totalCoins = 0;
       if (struck.length > 0) {
         for (const t of struck) {
           this.skillVfx.spawnLightningBolt(new THREE.Vector3(t.pos.x, getGroundHeight(t.pos.x, t.pos.z), t.pos.z));
-          this.spawn3DBurst(t.pos, 0xffd447, 22);
+          this.spawn3DBurst(t.pos, 0xffd447, 24);
           const eRes = this.enemies.applyHit(t.mesh, dmg);
           if (eRes) {
             if (eRes.defeated) {
@@ -1583,7 +1598,7 @@ export class Scene3DRenderer {
             }
             this.damagePopups3D.push({
               pos: t.pos.clone().add(new THREE.Vector3(0, 0.9, 0)),
-              text: eRes.defeated ? `⚡ -${dmg} 天雷击杀!` : `⚡ -${dmg}`,
+              text: eRes.defeated ? `⚡ -${dmg} 九霄天雷杀!` : `⚡ -${dmg}`,
               color: '#ffe066',
               crit: true,
               life: 0,
@@ -1593,14 +1608,105 @@ export class Scene3DRenderer {
         }
         this.onHitMarker?.(true, totalCoins, Math.round(struck[0].dist));
       } else {
-        // Call 3 dramatic lightning bolts ahead of the player for spectacle!
-        for (let i = -1; i <= 1; i++) {
-          const sx = this.playerPos.x + fwd.x * 9 + fwd.z * i * 3.2;
-          const sz = this.playerPos.z + fwd.z * 9 - fwd.x * i * 3.2;
+        for (let i = -2; i <= 2; i++) {
+          const sx = this.playerPos.x + fwd.x * 10 + fwd.z * i * 2.6;
+          const sz = this.playerPos.z + fwd.z * 10 - fwd.x * i * 2.6;
           this.skillVfx.spawnLightningBolt(new THREE.Vector3(sx, getGroundHeight(sx, sz), sz));
           this.spawn3DBurst(new THREE.Vector3(sx, getGroundHeight(sx, sz) + 0.8, sz), 0xffd447, 14);
         }
       }
+      return true;
+    }
+
+    if (id === 'meteor') {
+      this.engine.audio.playSkillThunder();
+      const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.22;
+      const dmg = Math.round(360 * hollowBonus * skillPow);
+
+      // Lock onto nearest enemy within 28m or drop 10m ahead!
+      let impactX = this.playerPos.x + fwd.x * 10;
+      let impactZ = this.playerPos.z + fwd.z * 10;
+      let bestDist = 28;
+      for (const mesh of this.enemies.hitMeshes) {
+        if (!mesh.parent || !mesh.parent.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        const d = Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          impactX = wp.x;
+          impactZ = wp.z;
+        }
+      }
+      const impactPos = new THREE.Vector3(impactX, getGroundHeight(impactX, impactZ), impactZ);
+      this.skillVfx.spawnMeteorImpact(impactPos);
+      this.spawn3DBurst(impactPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xff6a22, 34);
+
+      let hits = 0;
+      let totalCoins = 0;
+      for (const mesh of this.enemies.hitMeshes) {
+        if (!mesh.parent || !mesh.parent.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        if (Math.hypot(wp.x - impactX, wp.z - impactZ) <= 10.0) {
+          const eRes = this.enemies.applyHit(mesh, dmg);
+          if (eRes) {
+            hits++;
+            if (eRes.defeated) {
+              this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
+              totalCoins += eRes.bountyCoins;
+            }
+            this.damagePopups3D.push({
+              pos: wp.clone().add(new THREE.Vector3(0, 1.1, 0)),
+              text: eRes.defeated ? `☄️ -${dmg} 陨星焚灭!` : `☄️ -${dmg}`,
+              color: '#ff8a4c',
+              crit: true,
+              life: 0,
+              maxLife: 1.25,
+            });
+          }
+        }
+      }
+      if (hits > 0) this.onHitMarker?.(true, totalCoins, Math.round(bestDist));
+      return true;
+    }
+
+    if (id === 'blade_domain') {
+      this.engine.audio.playSkillWhirlwind();
+      this.engine.audio.playKnifeInspect();
+      this.skillVfx.spawnBladeDomain(this.playerPos);
+      if (this.activeHotbarItem === 'knife') {
+        this.fpvWeapons.triggerKnifeInspect();
+      }
+      const knifeBase = getKnifeModelDef(this.engine.getEquippedKnife()).damage;
+      const dmg = Math.round((210 + knifeBase * 1.6) * skillPow);
+      let hits = 0;
+      let totalCoins = 0;
+      for (const mesh of this.enemies.hitMeshes) {
+        if (!mesh.parent || !mesh.parent.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        if (Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z) <= 24.0) {
+          const eRes = this.enemies.applyHit(mesh, dmg);
+          if (eRes) {
+            hits++;
+            this.spawn3DBurst(wp, 0x66f5ff, 26);
+            if (eRes.defeated) {
+              this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
+              totalCoins += eRes.bountyCoins;
+            }
+            this.damagePopups3D.push({
+              pos: wp.clone().add(new THREE.Vector3(0, 1.0, 0)),
+              text: eRes.defeated ? `⚔️ -${dmg} 万剑诛灭!` : `⚔️ -${dmg}`,
+              color: '#66f5ff',
+              crit: true,
+              life: 0,
+              maxLife: 1.25,
+            });
+          }
+        }
+      }
+      if (hits > 0) this.onHitMarker?.(true, totalCoins, 10);
       return true;
     }
 
@@ -1866,6 +1972,12 @@ export class Scene3DRenderer {
       } else if (!this.fishingVisual.active && (e.code === 'KeyZ' || lowerKey === 'z')) {
         e.preventDefault();
         this.castSkill('thunder_storm');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyT' || lowerKey === 't')) {
+        e.preventDefault();
+        this.castSkill('meteor');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyU' || lowerKey === 'u')) {
+        e.preventDefault();
+        this.castSkill('blade_domain');
       } else if (e.code === 'KeyV' || lowerKey === 'v') {
         e.preventDefault();
         this.engine.audio.unlock();
@@ -2312,7 +2424,10 @@ export class Scene3DRenderer {
       (dmg, attacker) => this.damagePlayer(dmg, attacker),
     );
     this.skillVfx.update(safeDt);
-    for (const sk of ['dash', 'whirlwind', 'heal_nova', 'thunder_storm'] as SkillId[]) {
+    if (this.battleFuryTimer > 0) {
+      this.battleFuryTimer = Math.max(0, this.battleFuryTimer - safeDt);
+    }
+    for (const sk of ['dash', 'whirlwind', 'heal_nova', 'thunder_storm', 'meteor', 'blade_domain'] as SkillId[]) {
       if (this.skillCooldowns[sk] > 0) {
         this.skillCooldowns[sk] = Math.max(0, this.skillCooldowns[sk] - safeDt);
       }

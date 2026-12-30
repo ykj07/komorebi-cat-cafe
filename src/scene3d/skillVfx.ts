@@ -210,6 +210,131 @@ export class SkillVfxSystem {
     });
   }
 
+  /** T: Meteor Cataclysm — blazing meteor plunges from sky into 10m molten shockwave! */
+  public spawnMeteorImpact(targetPos: THREE.Vector3): void {
+    const g = new THREE.Group();
+    g.position.set(targetPos.x, targetPos.y, targetPos.z);
+
+    const meteorMat = new THREE.MeshBasicMaterial({
+      color: '#ff6a22',
+      transparent: true,
+      opacity: 0.96,
+    });
+    const meteor = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 1), meteorMat);
+    meteor.position.set(5.5, 22, 4.0);
+    g.add(meteor);
+
+    const tailMat = new THREE.MeshBasicMaterial({
+      color: '#ffd24a',
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(1.6, 8.5, 12, 1, true), tailMat);
+    tail.position.set(0, 4.2, 0);
+    meteor.add(tail);
+
+    const shockMat = new THREE.MeshBasicMaterial({
+      color: '#ff521c',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const shock = new THREE.Mesh(new THREE.RingGeometry(1.2, 2.8, 32), shockMat);
+    shock.rotation.x = -Math.PI / 2;
+    shock.position.y = 0.22;
+    g.add(shock);
+
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: '#ffe066',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const core = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 12), coreMat);
+    core.position.y = 1.0;
+    g.add(core);
+
+    this.addEffect(g, 1.05, (p, dt) => {
+      if (p < 0.36) {
+        const f = p / 0.36;
+        meteor.position.set(5.5 * (1 - f), 22 * (1 - f) + 0.9, 4.0 * (1 - f));
+        meteor.rotation.x += dt * 9;
+        meteor.rotation.z += dt * 7;
+      } else {
+        const e = (p - 0.36) / 0.64;
+        meteor.visible = false;
+        shock.scale.setScalar(0.8 + e * 4.4);
+        shockMat.opacity = (1 - e) * 0.92;
+        core.scale.setScalar(0.6 + e * 3.1);
+        coreMat.opacity = (1 - e) * 0.65;
+      }
+    });
+  }
+
+  /** U: Phantom Blade Domain — 12 glowing hovering spirit swords orbiting and firing outward! */
+  public spawnBladeDomain(centerPos: THREE.Vector3): void {
+    const g = new THREE.Group();
+    g.position.set(centerPos.x, centerPos.y + 1.4, centerPos.z);
+
+    const swordMat = new THREE.MeshBasicMaterial({
+      color: '#66f5ff',
+      transparent: true,
+      opacity: 0.95,
+    });
+    const guardMat = new THREE.MeshBasicMaterial({
+      color: '#ffe066',
+      transparent: true,
+      opacity: 0.95,
+    });
+    const swords: THREE.Group[] = [];
+    for (let i = 0; i < 12; i++) {
+      const sg = new THREE.Group();
+      const ang = (Math.PI * 2 * i) / 12;
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.85, 4), swordMat);
+      blade.rotation.x = Math.PI / 2;
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.08), guardMat);
+      guard.position.z = -0.75;
+      sg.add(blade, guard);
+      sg.position.set(Math.sin(ang) * 3.2, Math.sin(i * 1.4) * 0.45, Math.cos(ang) * 3.2);
+      sg.rotation.y = ang;
+      g.add(sg);
+      swords.push(sg);
+    }
+
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: '#52e8ff',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const aura = new THREE.Mesh(new THREE.RingGeometry(2.8, 3.6, 36), auraMat);
+    aura.rotation.x = -Math.PI / 2;
+    aura.position.y = -1.2;
+    g.add(aura);
+
+    this.addEffect(g, 1.25, (p, dt) => {
+      if (p < 0.45) {
+        g.rotation.y += dt * 7.5;
+        aura.scale.setScalar(0.85 + p * 0.8);
+      } else {
+        const launch = (p - 0.45) / 0.55;
+        g.rotation.y += dt * 2.2;
+        for (let i = 0; i < swords.length; i++) {
+          const ang = (Math.PI * 2 * i) / 12;
+          const dist = 3.2 + launch * 20.0;
+          swords[i].position.set(Math.sin(ang) * dist, Math.sin(i * 1.4) * 0.45, Math.cos(ang) * dist);
+        }
+        swordMat.opacity = (1 - launch) * 0.95;
+        guardMat.opacity = (1 - launch) * 0.95;
+        auraMat.opacity = (1 - launch) * 0.7;
+      }
+    });
+  }
+
   /** Soft glowing ground ring for Dance / Meditate / Bow character actions */
   public spawnActionRing(pos: THREE.Vector3, color: string, duration = 1.2): void {
     const mat = new THREE.MeshBasicMaterial({

@@ -1,4 +1,10 @@
-export type SkillId = 'dash' | 'whirlwind' | 'heal_nova' | 'thunder_storm';
+export type SkillId =
+  | 'dash'
+  | 'whirlwind'
+  | 'heal_nova'
+  | 'thunder_storm'
+  | 'meteor'
+  | 'blade_domain';
 
 export type ActionEmoteId = 'wave' | 'cheer' | 'dance' | 'backflip' | 'meditate' | 'bow';
 
@@ -29,45 +35,67 @@ export const SKILL_DEFS: SkillDef[] = [
     id: 'dash',
     key: 'Q',
     code: 'KeyQ',
-    name: '疾风瞬步',
+    name: '疾风瞬步 · 裂空',
     shortName: '瞬步',
     icon: '💨',
-    cooldownSec: 5,
+    cooldownSec: 4,
     accentColor: '#48e5ff',
-    description: '向前高速突进 7.5 米并释放青色风环，快速闪避海盗攻击或疾速赶路。',
+    description: '向前高速突进 9.5 米并斩出裂空风刃，对沿途敌人造成 95+ 伤害！（CD 4s）',
   },
   {
     id: 'whirlwind',
     key: 'C',
     code: 'KeyC',
-    name: '剑气旋风斩',
+    name: '剑气双旋风斩',
     shortName: '旋风斩',
     icon: '🌪️',
-    cooldownSec: 8,
+    cooldownSec: 6.5,
     accentColor: '#ff78b6',
-    description: '以自身为中心释放 360° 剑气旋风，对 6.8 米内所有敌人与靶标造成 135+ 范围斩伤！',
+    description: '360° 狂暴双层剑气风暴！对 8.5 米内所有敌人造成 220+ 毁灭范围斩伤！（CD 6.5s）',
   },
   {
     id: 'heal_nova',
     key: 'X',
     code: 'KeyX',
-    name: '森间治愈光环',
+    name: '森间治愈 · 战意',
     shortName: '治愈',
     icon: '💚',
-    cooldownSec: 14,
+    cooldownSec: 11,
     accentColor: '#52e88a',
-    description: '召唤森间治愈光柱，立即恢复 +65 生命值并增加暖心时光能量！',
+    description: '立即恢复 +100 生命值，并开启 8 秒「战意狂飙」(+35% 全伤害 & +20% 移速)！',
   },
   {
     id: 'thunder_storm',
     key: 'Z',
     code: 'KeyZ',
-    name: '雷霆天罚风暴',
+    name: '九霄雷霆天罚',
     shortName: '雷霆',
     icon: '⚡',
-    cooldownSec: 18,
+    cooldownSec: 14,
     accentColor: '#ffd447',
-    description: '锁定 26 米内最多 3 名敌人召唤天雷轰击，每道雷霆造成 180 巨额伤害！',
+    description: '锁定 32 米内最多 5 名敌人降下双道天雷轰击，每道造成 280 毁灭雷伤！',
+  },
+  {
+    id: 'meteor',
+    key: 'T',
+    code: 'KeyT',
+    name: '陨星天降 · 焚天',
+    shortName: '陨星',
+    icon: '☄️',
+    cooldownSec: 16,
+    accentColor: '#ff6a33',
+    description: '从天际召唤炽焰巨陨轰击 Boss/前方，10 米烈焰冲击波造成 360 巨额爆伤！',
+  },
+  {
+    id: 'blade_domain',
+    key: 'U',
+    code: 'KeyU',
+    name: '万剑归宗 · 剑阵',
+    shortName: '万剑阵',
+    icon: '⚔️',
+    cooldownSec: 20,
+    accentColor: '#66f0ff',
+    description: '召唤 12 柄凌空浮游灵剑结成护体剑阵，齐射贯穿 24 米内全部敌人造成 320+ 暴击！',
   },
 ];
 
