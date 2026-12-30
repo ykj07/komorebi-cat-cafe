@@ -1,6 +1,53 @@
 import * as THREE from 'three';
 import { getKnifeSkinDef } from '../data/knives.ts';
 import type { KnifeModelId, KnifeSkinId } from '../types.ts';
+import { instantiateNormalizedGLB } from './glbLoader.ts';
+
+interface KnifeGlbSpec {
+  file: string;
+  targetMaxDim: number;
+  pos: [number, number, number];
+  rot: [number, number, number];
+}
+
+const KNIFE_GLB_CONFIG: Record<KnifeModelId, KnifeGlbSpec> = {
+  tactical: {
+    file: 'knife_tactical_hd.glb',
+    targetMaxDim: 0.46,
+    pos: [-0.02, 0.04, -0.02],
+    rot: [0.16, -1.12, 0.24],
+  },
+  karambit: {
+    file: 'knife_karambit_hd.glb',
+    targetMaxDim: 0.48,
+    pos: [-0.02, 0.04, -0.02],
+    rot: [0.15, -1.12, 0.22],
+  },
+  butterfly: {
+    file: 'knife_butterfly_hd.glb',
+    targetMaxDim: 0.44,
+    pos: [-0.02, 0.03, -0.02],
+    rot: [0.18, -1.12, 0.2],
+  },
+  kunai: {
+    file: 'knife_kunai_hd.glb',
+    targetMaxDim: 0.56,
+    pos: [-0.01, 0.03, -0.06],
+    rot: [-0.14, -1.12, 0.24],
+  },
+  katana: {
+    file: 'knife_katana_hd.glb',
+    targetMaxDim: 0.72,
+    pos: [-0.01, 0.02, -0.08],
+    rot: [-0.22, -1.15, 0.26],
+  },
+  greatsword: {
+    file: 'knife_greatsword_hd.glb',
+    targetMaxDim: 0.72,
+    pos: [0.0, 0.01, -0.09],
+    rot: [-0.2, -0.95, 0.22],
+  },
+};
 
 /**
  * Remaps ExtrudeGeometry UVs cleanly into [0, 1] x [0, 1] based on bounding box,
@@ -258,6 +305,7 @@ export class KnifeViewmodelRig {
   private emberMat: THREE.MeshBasicMaterial;
 
   private models = new Map<KnifeModelId, THREE.Group>();
+  private hdModels = new Map<KnifeModelId, THREE.Group>();
   private butterflyLeftHandle: THREE.Group | null = null;
   private butterflyRightHandle: THREE.Group | null = null;
   private skinTexCache = new Map<KnifeSkinId, THREE.CanvasTexture>();
@@ -376,6 +424,7 @@ export class KnifeViewmodelRig {
     this.buildGreatsword();
 
     this.setKnife('tactical', 'steel');
+    this.loadAllHdKnives();
   }
 
   private registerModel(id: KnifeModelId, g: THREE.Group): void {
@@ -385,6 +434,116 @@ export class KnifeViewmodelRig {
     g.visible = false;
     this.pivot.add(g);
     this.models.set(id, g);
+  }
+
+  /**
+   * v21.0: Loads all 6 sculpted high-poly (~19K-tri) CC0 PBR knife/sword GLB models
+   * asynchronously, replacing the procedural fallbacks while preserving original sculpted
+   * normalMap & roughnessMap detail under every CS2/Valorant skin!
+   */
+  private loadAllHdKnives(): void {
+    const entries = Object.entries(KNIFE_GLB_CONFIG) as Array<[KnifeModelId, KnifeGlbSpec]>;
+    for (const [id, spec] of entries) {
+      instantiateNormalizedGLB(spec.file, {
+        targetMaxDim: spec.targetMaxDim,
+        groundAtZero: false,
+        centerXZ: true,
+        castShadow: false,
+        receiveShadow: false,
+      })
+        .then((inst) => {
+          const parent = this.models.get(id);
+          if (!parent) return;
+
+          // Center vertically around midpoint so 3D inspect spins pivot cleanly around center of mass
+          inst.root.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(inst.root);
+          const center = new THREE.Vector3();
+          box.getCenter(center);
+          inst.root.position.y -= center.y;
+
+          // Preserve original sculpted PBR materials & boost studio PMREM reflection
+          inst.root.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.frustumCulled = false;
+            const origMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+            if (origMat) {
+              const std = origMat as THREE.MeshStandardMaterial;
+              if ('envMapIntensity' in std) {
+                std.envMapIntensity = 2.0;
+                std.needsUpdate = true;
+              }
+              mesh.userData.__origMat = origMat;
+            }
+          });
+
+          // Hide procedural fallback meshes & reset parent transform so spec controls exact FPV framing
+          for (const child of parent.children) {
+            child.visible = false;
+          }
+          parent.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+          parent.rotation.set(spec.rot[0], spec.rot[1], spec.rot[2]);
+          parent.scale.setScalar(1);
+
+          parent.add(inst.root);
+          this.hdModels.set(id, inst.root);
+          this.applySkinToHdGroup(inst.root);
+        })
+        .catch(() => {
+          // Keep procedural fallback if offline or GLB unavailable
+        });
+    }
+  }
+
+  /**
+   * Applies the active skin to a sculpted HD GLB knife:
+   * - 'steel' restores the GLB's 100% authentic sculpted PBR albedo/normal/roughness maps.
+   * - All 9 Mythic/Collector skins upgrade meshes to mirror-gloss MeshPhysicalMaterial
+   *   while preserving the GLB's original sculpted normalMap & roughnessMap!
+   */
+  private applySkinToHdGroup(hdGroup: THREE.Group): void {
+    const skin = getKnifeSkinDef(this.currentSkin);
+    const tex = this.skinTexCache.get(skin.id) ?? createKnifeSkinTexture(skin.id);
+    this.skinTexCache.set(skin.id, tex);
+
+    hdGroup.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const orig = mesh.userData.__origMat as THREE.MeshStandardMaterial | undefined;
+      if (!orig) return;
+
+      if (skin.id === 'steel') {
+        mesh.material = orig;
+        return;
+      }
+
+      let skinMat = mesh.userData.__skinMat as THREE.MeshPhysicalMaterial | undefined;
+      if (!skinMat) {
+        skinMat = new THREE.MeshPhysicalMaterial({
+          color: '#ffffff',
+          normalMap: orig.normalMap ?? null,
+          normalScale: orig.normalScale ? orig.normalScale.clone() : new THREE.Vector2(1.15, 1.15),
+          roughnessMap: orig.roughnessMap ?? null,
+          aoMap: orig.aoMap ?? null,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.06,
+          iridescenceIOR: 1.42,
+          envMapIntensity: 2.5,
+        });
+        mesh.userData.__skinMat = skinMat;
+      }
+
+      skinMat.map = tex;
+      skinMat.metalness = skin.metalness;
+      skinMat.roughness = Math.max(0.1, skin.roughness);
+      skinMat.emissive.set(skin.emissive);
+      skinMat.emissiveIntensity = skin.emissiveIntensity * 0.85;
+      skinMat.iridescence =
+        skin.id === 'printstream' || skin.id === 'marble_fade' || skin.id === 'blue_gem' ? 1.0 : 0.72;
+      skinMat.needsUpdate = true;
+      mesh.material = skinMat;
+    });
   }
 
   /** 1. M9 Tactical Bayonet */
@@ -649,6 +808,10 @@ export class KnifeViewmodelRig {
     this.bladeRimLight.color.set(skin.edgeGlowColor);
     this.emberMat.color.set(skin.edgeGlowColor);
     this.emberGroup.visible = skin.id !== 'steel';
+
+    for (const hd of this.hdModels.values()) {
+      this.applySkinToHdGroup(hd);
+    }
   }
 
   public triggerSlash(heavy = false): void {
