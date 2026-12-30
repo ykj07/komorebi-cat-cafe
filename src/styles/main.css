@@ -2313,3 +2313,118 @@ button {
 .weapon-pill[hidden] {
   display: none !important;
 }
+
+/* ===== v17.0 Active Skills Dock & 6-Action Emote Drawer ===== */
+.skill-dock {
+  position: fixed;
+  left: 16px;
+  bottom: 168px;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.skill-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 92px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  background: rgba(32, 26, 42, 0.76);
+  backdrop-filter: blur(8px);
+  color: #fff9ee;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(24, 18, 36, 0.28);
+  transition: transform 0.14s ease, background 0.14s ease;
+  overflow: hidden;
+}
+
+.skill-btn:hover:not(.is-cd) {
+  transform: translateX(3px);
+  background: rgba(54, 42, 74, 0.9);
+}
+
+.skill-btn:active:not(.is-cd) {
+  transform: scale(0.95);
+}
+
+.skill-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.skill-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.skill-cd {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(18, 16, 26, 0.78);
+  color: #ffe078;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.skill-cd[hidden] {
+  display: none !important;
+}
+
+.action-emote-drawer {
+  position: fixed;
+  right: 152px;
+  bottom: 188px;
+  z-index: 26;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(255, 250, 241, 0.95);
+  border: 1.5px solid rgba(154, 108, 72, 0.28);
+  box-shadow: 0 10px 28px rgba(56, 36, 20, 0.2);
+  backdrop-filter: blur(10px);
+}
+
+.action-emote-drawer[hidden] {
+  display: none !important;
+}
+
+.action-emote-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(154, 108, 72, 0.22);
+  background: #fffdf8;
+  color: #462e1e;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.action-emote-btn:hover {
+  background: #ffefd8;
+  transform: translateY(-1px);
+}

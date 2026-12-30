@@ -434,4 +434,32 @@ export class AudioEngine {
     this.playTone(2637, 0.12, 'sine', 0.05, 0.055, 1980);
     this.playTone(1320, 0.05, 'square', 0.025, 0.14, 980);
   }
+
+  public playSkillDash(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(520, 0.16, 'sine', 0.09, 0, 1480);
+    this.playTone(780, 0.18, 'triangle', 0.06, 0.03, 360);
+  }
+
+  public playSkillWhirlwind(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(620, 0.22, 'sawtooth', 0.075, 0, 1240);
+    this.playTone(940, 0.24, 'triangle', 0.08, 0.08, 420);
+    this.playTone(1320, 0.2, 'sine', 0.07, 0.16, 680);
+  }
+
+  public playSkillHeal(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(523.25, 0.22, 'sine', 0.08, 0);
+    this.playTone(659.25, 0.24, 'sine', 0.085, 0.08);
+    this.playTone(783.99, 0.28, 'triangle', 0.085, 0.16);
+    this.playTone(1046.5, 0.35, 'sine', 0.075, 0.24);
+  }
+
+  public playSkillThunder(): void {
+    if (!this.sfxEnabled) return;
+    this.playTone(165, 0.38, 'sawtooth', 0.16, 0, 42);
+    this.playTone(1240, 0.12, 'square', 0.07, 0.02, 240);
+    this.playTone(110, 0.45, 'triangle', 0.14, 0.08, 34);
+  }
 }

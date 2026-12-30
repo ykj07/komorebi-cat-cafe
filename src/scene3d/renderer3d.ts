@@ -11,6 +11,12 @@ import {
 } from '../engine/game.ts';
 import { isFirearmId } from '../data/equipment.ts';
 import { getKnifeModelDef } from '../data/knives.ts';
+import {
+  getActionEmoteDef,
+  getSkillDef,
+  type ActionEmoteId,
+  type SkillId,
+} from '../data/skills.ts';
 import type { FirearmId, HotbarItemId, TimePhase, WaterZone } from '../types.ts';
 import type { FishingVisualState } from '../ui/fishingGame.ts';
 import { getGroundHeight, MAX_ISLAND_RADIUS, OUTER_ISLAND, resolveWorldCollision } from './collision.ts';
@@ -18,6 +24,7 @@ import { simTo3D, world3DToSim } from './coords.ts';
 import { createEnemySystem, type EnemySystem } from './enemySystem.ts';
 import { ValleyForagingSystem } from './foragingSystem.ts';
 import { FpvViewmodelRig } from './fpvWeapons.ts';
+import { SkillVfxSystem } from './skillVfx.ts';
 import { createVehicleSystem, type VehicleKind, type VehicleSystem } from './vehicleSystem.ts';
 import {
   buildAccessoryMesh,
@@ -198,6 +205,7 @@ export class Scene3DRenderer {
   private wildlife: ValleyWildlifeSystem;
   private vehicles: VehicleSystem;
   private enemies: EnemySystem;
+  private skillVfx: SkillVfxSystem;
   private shootingRange: ShootingRangeSystem;
   private fpvWeapons: FpvViewmodelRig;
   private activeVehicle: VehicleKind = 'none';
@@ -205,6 +213,13 @@ export class Scene3DRenderer {
   private playerRegenDelay = 0;
   private playerHurtFlash = 0;
   private pirateChestCooldown = 0;
+  private skillCooldowns: Record<SkillId, number> = {
+    dash: 0,
+    whirlwind: 0,
+    heal_nova: 0,
+    thunder_storm: 0,
+  };
+  private playerEmoteDuration = 1.5;
   private fishingBobber: THREE.Group;
   private fishingVisual: FishingVisualState = { active: false, biting: false, zone: 'freshwater' };
   private minimapCanvas: HTMLCanvasElement | null = null;
@@ -248,7 +263,7 @@ export class Scene3DRenderer {
   private playerVelY = 0;
   private isPlayerGrounded = true;
   private coyoteTimer = 0;
-  private playerEmote: 'wave' | 'cheer' | null = null;
+  private playerEmote: ActionEmoteId | null = null;
   private playerEmoteTimer = 0;
   private lastStepIndex = 0;
   private shootCombo = 0;
@@ -531,6 +546,8 @@ export class Scene3DRenderer {
     this.scene.add(this.vehicles.group);
     this.enemies = createEnemySystem();
     this.scene.add(this.enemies.group);
+    this.skillVfx = new SkillVfxSystem();
+    this.scene.add(this.skillVfx.group);
     this.playerHp = this.engine.getMaxPlayerHp();
 
     // v8.0 Valley & Ocean Shooting Range Targets (Boards, Buoys, Balloons)!
@@ -1300,10 +1317,13 @@ export class Scene3DRenderer {
     return true;
   }
 
-  public triggerEmote(kind: 'wave' | 'cheer'): void {
+  public triggerEmote(kind: ActionEmoteId): void {
+    const def = getActionEmoteDef(kind);
     this.playerEmote = kind;
-    this.playerEmoteTimer = kind === 'wave' ? 2.8 : 2.6;
+    this.playerEmoteDuration = def.durationSec;
+    this.playerEmoteTimer = def.durationSec;
     this.engine.audio.unlock();
+
     if (kind === 'wave') {
       let nearbyCats = 0;
       for (const [id, pos] of this.catVisualPos.entries()) {
@@ -1327,6 +1347,39 @@ export class Scene3DRenderer {
         gained > 0 ? 0xff8fb1 : 0xffe484,
         8,
       );
+    } else if (kind === 'backflip') {
+      if (this.isPlayerGrounded && this.activeVehicle === 'none') {
+        this.playerVelY = 8.4;
+        this.isPlayerGrounded = false;
+      }
+      this.engine.audio.playJump();
+      this.skillVfx.spawnActionRing(this.playerPos, '#72f2ff', 0.9);
+      this.spawn3DBurst(
+        new THREE.Vector3(this.playerPos.x, this.playerPos.y + 0.6, this.playerPos.z),
+        0x72f2ff,
+        12,
+      );
+    } else if (kind === 'dance') {
+      this.engine.audio.playSparkle();
+      this.skillVfx.spawnActionRing(this.playerPos, '#ff7cc8', 1.6);
+      this.spawn3DBurst(
+        new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.4, this.playerPos.z),
+        0xff8fd4,
+        14,
+      );
+    } else if (kind === 'meditate') {
+      this.engine.audio.playSkillHeal();
+      this.skillVfx.spawnActionRing(this.playerPos, '#63f59b', 2.2);
+      this.engine.pushToast('🧘', '进入静心冥想状态', '浮空冥想期间持续恢复生命值（移动可随时取消）');
+    } else if (kind === 'bow') {
+      this.engine.audio.playSparkle();
+      this.engine.grantEmoteBonus(1);
+      this.skillVfx.spawnActionRing(this.playerPos, '#ffe484', 1.1);
+      this.spawn3DBurst(
+        new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.4, this.playerPos.z),
+        0xffe484,
+        10,
+      );
     } else {
       this.engine.audio.playSparkle();
       this.spawn3DBurst(
@@ -1335,6 +1388,189 @@ export class Scene3DRenderer {
         12,
       );
     }
+  }
+
+  public getSkillCooldowns(): Record<SkillId, number> {
+    return { ...this.skillCooldowns };
+  }
+
+  /** v17.0 Cast one of the 4 Active Combat & Exploration Skills (Q/C/X/Z)! */
+  public castSkill(id: SkillId): boolean {
+    if (this.skillCooldowns[id] > 0.05) return false;
+    const def = getSkillDef(id);
+    this.skillCooldowns[id] = def.cooldownSec;
+    this.engine.audio.unlock();
+
+    const fwd = new THREE.Vector3();
+    if (this.isFirstPerson) {
+      this.camera.getWorldDirection(fwd);
+      fwd.y = 0;
+    } else {
+      fwd.set(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+    }
+    if (fwd.lengthSq() < 0.001) fwd.set(0, 0, 1);
+    fwd.normalize();
+
+    if (id === 'dash') {
+      this.engine.audio.playSkillDash();
+      this.skillVfx.spawnDashRing(this.playerPos, Math.atan2(fwd.x, fwd.z));
+      if (this.activeVehicle === 'none') {
+        // Step smoothly forward 7.5m resolving collisions so player never clips walls!
+        for (let s = 0; s < 5; s++) {
+          const next = resolveWorldCollision(
+            this.playerPos.x + fwd.x * 1.5,
+            this.playerPos.z + fwd.z * 1.5,
+            0.58,
+          );
+          this.playerPos.x = next.x;
+          this.playerPos.z = next.z;
+        }
+        this.playerPos.y = getGroundHeight(this.playerPos.x, this.playerPos.z);
+        this.playerHop = 0.6;
+      } else {
+        // Turbo boost in vehicle!
+        const v = this.activeVehicle === 'boat' ? this.vehicles.boat : this.vehicles.car;
+        v.speed = Math.max(v.speed, 22);
+      }
+      this.spawn3DBurst(
+        new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.1, this.playerPos.z),
+        0x5cf2ff,
+        16,
+      );
+      return true;
+    }
+
+    if (id === 'whirlwind') {
+      this.engine.audio.playSkillWhirlwind();
+      this.skillVfx.spawnWhirlwind(this.playerPos);
+      if (this.activeHotbarItem === 'knife') {
+        this.fpvWeapons.triggerKnifeSlash(true);
+      }
+      const knifeBase = getKnifeModelDef(this.engine.getEquippedKnife()).damage;
+      const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.15;
+      const dmg = Math.round((85 + knifeBase * 0.85) * hollowBonus);
+      const radius = 6.8;
+      let hits = 0;
+      let totalCoins = 0;
+
+      for (const mesh of this.enemies.hitMeshes) {
+        if (!mesh.parent || !mesh.parent.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        if (Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z) > radius) continue;
+        const eRes = this.enemies.applyHit(mesh, dmg);
+        if (eRes) {
+          hits++;
+          this.spawn3DBurst(wp, 0xff78b6, eRes.defeated ? 24 : 12);
+          if (eRes.defeated) {
+            this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
+            totalCoins += eRes.bountyCoins;
+          }
+          this.damagePopups3D.push({
+            pos: wp.clone().add(new THREE.Vector3(0, 0.75, 0)),
+            text: eRes.defeated ? `🌪️ -${dmg} 旋风斩杀!` : `🌪️ -${dmg}`,
+            color: '#ff78b6',
+            crit: true,
+            life: 0,
+            maxLife: 1.0,
+          });
+        }
+      }
+      for (const mesh of this.shootingRange.getShootableMeshes()) {
+        if (!mesh.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        const dist = Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z);
+        if (dist > radius) continue;
+        const tid = (mesh.userData as { targetId?: number }).targetId;
+        if (tid !== undefined) {
+          const tRes = this.shootingRange.damageTarget(tid, dmg);
+          if (tRes) {
+            hits++;
+            const res = this.engine.recordTargetHit(true, dist, tRes.entry.label, 'pistol', tRes.destroyed, tRes.entry.bountyMult);
+            totalCoins += res.coins;
+          }
+        }
+      }
+      if (hits > 0) this.onHitMarker?.(true, totalCoins, 4);
+      return true;
+    }
+
+    if (id === 'heal_nova') {
+      this.engine.audio.playSkillHeal();
+      this.skillVfx.spawnHealNova(this.playerPos);
+      const maxHp = this.engine.getMaxPlayerHp();
+      const healed = Math.min(65, maxHp - this.playerHp);
+      this.playerHp = Math.min(maxHp, this.playerHp + 65);
+      this.engine.grantEmoteBonus(2);
+      this.damagePopups3D.push({
+        pos: new THREE.Vector3(this.playerPos.x, this.playerPos.y + 2.1, this.playerPos.z),
+        text: healed > 0 ? `💚 +${Math.round(healed)} HP` : '💚 生命已满!',
+        color: '#52e88a',
+        crit: true,
+        life: 0,
+        maxLife: 1.05,
+      });
+      this.spawn3DBurst(
+        new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.2, this.playerPos.z),
+        0x63f59b,
+        20,
+      );
+      return true;
+    }
+
+    if (id === 'thunder_storm') {
+      this.engine.audio.playSkillThunder();
+      const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.2;
+      const dmg = Math.round(180 * hollowBonus);
+
+      // Find up to 3 nearest live enemies within 26m
+      const candidates: Array<{ mesh: THREE.Object3D; pos: THREE.Vector3; dist: number }> = [];
+      for (const mesh of this.enemies.hitMeshes) {
+        if (!mesh.parent || !mesh.parent.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        const dist = Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z);
+        if (dist <= 26) candidates.push({ mesh, pos: wp, dist });
+      }
+      candidates.sort((a, b) => a.dist - b.dist);
+      const struck = candidates.slice(0, 3);
+
+      let totalCoins = 0;
+      if (struck.length > 0) {
+        for (const t of struck) {
+          this.skillVfx.spawnLightningBolt(new THREE.Vector3(t.pos.x, getGroundHeight(t.pos.x, t.pos.z), t.pos.z));
+          this.spawn3DBurst(t.pos, 0xffd447, 22);
+          const eRes = this.enemies.applyHit(t.mesh, dmg);
+          if (eRes) {
+            if (eRes.defeated) {
+              this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
+              totalCoins += eRes.bountyCoins;
+            }
+            this.damagePopups3D.push({
+              pos: t.pos.clone().add(new THREE.Vector3(0, 0.9, 0)),
+              text: eRes.defeated ? `⚡ -${dmg} 天雷击杀!` : `⚡ -${dmg}`,
+              color: '#ffe066',
+              crit: true,
+              life: 0,
+              maxLife: 1.1,
+            });
+          }
+        }
+        this.onHitMarker?.(true, totalCoins, Math.round(struck[0].dist));
+      } else {
+        // Call 3 dramatic lightning bolts ahead of the player for spectacle!
+        for (let i = -1; i <= 1; i++) {
+          const sx = this.playerPos.x + fwd.x * 9 + fwd.z * i * 3.2;
+          const sz = this.playerPos.z + fwd.z * 9 - fwd.x * i * 3.2;
+          this.skillVfx.spawnLightningBolt(new THREE.Vector3(sx, getGroundHeight(sx, sz), sz));
+          this.spawn3DBurst(new THREE.Vector3(sx, getGroundHeight(sx, sz) + 0.8, sz), 0xffd447, 14);
+        }
+      }
+      return true;
+    }
+
+    return false;
   }
 
   private requestFpvPointerLock(): void {
@@ -1572,6 +1808,30 @@ export class Scene3DRenderer {
       } else if (!this.fishingVisual.active && (e.code === 'KeyH' || lowerKey === 'h')) {
         e.preventDefault();
         this.triggerEmote('cheer');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyJ' || lowerKey === 'j')) {
+        e.preventDefault();
+        this.triggerEmote('dance');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyK' || lowerKey === 'k')) {
+        e.preventDefault();
+        this.triggerEmote('backflip');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyL' || lowerKey === 'l')) {
+        e.preventDefault();
+        this.triggerEmote('meditate');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyN' || lowerKey === 'n')) {
+        e.preventDefault();
+        this.triggerEmote('bow');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyQ' || lowerKey === 'q')) {
+        e.preventDefault();
+        this.castSkill('dash');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyC' || lowerKey === 'c')) {
+        e.preventDefault();
+        this.castSkill('whirlwind');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyX' || lowerKey === 'x')) {
+        e.preventDefault();
+        this.castSkill('heal_nova');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyZ' || lowerKey === 'z')) {
+        e.preventDefault();
+        this.castSkill('thunder_storm');
       } else if (e.code === 'KeyV' || lowerKey === 'v') {
         e.preventDefault();
         this.engine.audio.unlock();
@@ -2017,6 +2277,12 @@ export class Scene3DRenderer {
       this.activeVehicle === 'boat',
       (dmg, attacker) => this.damagePlayer(dmg, attacker),
     );
+    this.skillVfx.update(safeDt);
+    for (const sk of ['dash', 'whirlwind', 'heal_nova', 'thunder_storm'] as SkillId[]) {
+      if (this.skillCooldowns[sk] > 0) {
+        this.skillCooldowns[sk] = Math.max(0, this.skillCooldowns[sk] - safeDt);
+      }
+    }
     // Smooth out-of-combat player HP regeneration & hurt vignette decay
     if (this.pirateChestCooldown > 0) {
       this.pirateChestCooldown = Math.max(0, this.pirateChestCooldown - safeDt);
@@ -2263,6 +2529,12 @@ export class Scene3DRenderer {
     }
 
     // Drive real skeletal Idle / Walk / Run / Jump / Wave / Cheer crossfades matched to speed!
+    const skelEmote: 'wave' | 'cheer' | 'idle' =
+      this.playerEmote === 'wave'
+        ? 'wave'
+        : this.playerEmote === 'cheer' || this.playerEmote === 'dance'
+          ? 'cheer'
+          : 'idle';
     const mode: 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'cheer' =
       !this.isPlayerGrounded && this.playerJumpY > 0.06
         ? 'jump'
@@ -2270,9 +2542,34 @@ export class Scene3DRenderer {
           ? actualSpeed > walkSpeed * 1.22
             ? 'run'
             : 'walk'
-          : this.playerEmote ?? 'idle';
+          : skelEmote;
     const speedRatio = mode === 'run' ? actualSpeed / runSpeed : actualSpeed / walkSpeed;
     this.playerRig.updateLocomotion(mode, speedRatio, dt);
+
+    // v17.0 Procedural Action Poses (Dance spin, Backflip 360°, Meditate levitate + HP regen, Bow)
+    const emoteProg =
+      this.playerEmote && this.playerEmoteDuration > 0
+        ? Math.max(0, Math.min(1, 1 - this.playerEmoteTimer / this.playerEmoteDuration))
+        : 0;
+    let extraActionY = 0;
+    let extraActionYaw = 0;
+    let extraActionPitch = 0;
+    if (this.playerEmote === 'dance') {
+      extraActionYaw = emoteProg * Math.PI * 6;
+      extraActionY = Math.abs(Math.sin(this.elapsed * 11)) * 0.16;
+    } else if (this.playerEmote === 'backflip') {
+      extraActionPitch = -emoteProg * Math.PI * 2;
+    } else if (this.playerEmote === 'meditate') {
+      const lev = Math.sin(Math.min(1, emoteProg * 4) * (Math.PI / 2));
+      extraActionY = lev * 0.55 + Math.sin(this.elapsed * 3.2) * 0.08;
+      // Passive rapid HP recovery while meditating!
+      const maxHp = this.engine.getMaxPlayerHp();
+      if (this.playerHp < maxHp) {
+        this.playerHp = Math.min(maxHp, this.playerHp + dt * 12);
+      }
+    } else if (this.playerEmote === 'bow') {
+      extraActionPitch = Math.sin(emoteProg * Math.PI) * 0.62;
+    }
 
     // Smooth ground elevation across bridge, patio, gazebo & pier + vertical jump height
     const hopY = Math.sin(this.playerHop * Math.PI) * 0.42;
@@ -2283,10 +2580,11 @@ export class Scene3DRenderer {
       // Real skeletal animation already moves knees/hips naturally — zero fake bobbing!
       this.playerRig.group.position.set(
         this.playerPos.x,
-        this.playerPos.y + this.playerJumpY + hopY,
+        this.playerPos.y + this.playerJumpY + hopY + extraActionY,
         this.playerPos.z,
       );
-      this.playerRig.bodyPivot.rotation.y = this.playerYaw;
+      this.playerRig.bodyPivot.rotation.x = extraActionPitch;
+      this.playerRig.bodyPivot.rotation.y = this.playerYaw + extraActionYaw;
       this.playerRig.bodyPivot.rotation.z = this.playerBank;
     } else {
       // Fallback procedural animation if offline without GLB

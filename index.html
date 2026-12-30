@@ -154,6 +154,42 @@
           <span id="nearby-action-label">吧台手冲咖啡 ☕</span>
         </button>
 
+        <div id="skill-dock" class="skill-dock" aria-label="主动技能栏">
+          <button type="button" class="skill-btn" data-skill="dash" title="疾风瞬步 (Q)：向前高速突进 7.5 米并释放青色风环">
+            <span class="skill-key">Q</span>
+            <span class="skill-icon">💨</span>
+            <span class="skill-name">瞬步</span>
+            <span class="skill-cd" hidden></span>
+          </button>
+          <button type="button" class="skill-btn" data-skill="whirlwind" title="剑气旋风斩 (C)：360° 剑气风暴范围斩伤 135+">
+            <span class="skill-key">C</span>
+            <span class="skill-icon">🌪️</span>
+            <span class="skill-name">旋风斩</span>
+            <span class="skill-cd" hidden></span>
+          </button>
+          <button type="button" class="skill-btn" data-skill="heal_nova" title="森间治愈光环 (X)：恢复 +65 生命值并提升暖心值">
+            <span class="skill-key">X</span>
+            <span class="skill-icon">💚</span>
+            <span class="skill-name">治愈</span>
+            <span class="skill-cd" hidden></span>
+          </button>
+          <button type="button" class="skill-btn" data-skill="thunder_storm" title="雷霆天罚风暴 (Z)：锁定最多 3 名敌人降下 180 伤天雷">
+            <span class="skill-key">Z</span>
+            <span class="skill-icon">⚡</span>
+            <span class="skill-name">雷霆</span>
+            <span class="skill-cd" hidden></span>
+          </button>
+        </div>
+
+        <div id="action-emote-drawer" class="action-emote-drawer" hidden aria-label="角色动作模组面板">
+          <button type="button" class="action-emote-btn" data-emote="wave" title="挥手打招呼 (G)"><span>👋</span><span>挥手 (G)</span></button>
+          <button type="button" class="action-emote-btn" data-emote="cheer" title="双手欢呼 (H)"><span>🙌</span><span>欢呼 (H)</span></button>
+          <button type="button" class="action-emote-btn" data-emote="dance" title="旋风热舞 (J)"><span>💃</span><span>热舞 (J)</span></button>
+          <button type="button" class="action-emote-btn" data-emote="backflip" title="空中后空翻 (K)"><span>🤸</span><span>后空翻 (K)</span></button>
+          <button type="button" class="action-emote-btn" data-emote="meditate" title="静心浮空冥想回血 (L)"><span>🧘</span><span>冥想 (L)</span></button>
+          <button type="button" class="action-emote-btn" data-emote="bow" title="优雅鞠躬 (N)"><span>🙇</span><span>鞠躬 (N)</span></button>
+        </div>
+
         <div class="camera-controls-stack">
           <button
             id="btn-vehicle"
@@ -169,10 +205,10 @@
             id="btn-wave"
             type="button"
             class="camera-fab"
-            title="向附近猫咪和访客挥手打招呼（快捷键 G 挥手 / H 欢呼）"
+            title="展开/收起 6 种角色动作模组（G 挥手 / H 欢呼 / J 热舞 / K 后空翻 / L 冥想 / N 鞠躬）"
           >
-            <span>👋</span>
-            <span>打招呼 (G)</span>
+            <span>🎭</span>
+            <span>动作模组</span>
           </button>
 
           <button

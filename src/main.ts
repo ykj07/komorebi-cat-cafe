@@ -1,6 +1,7 @@
 import './styles/main.css';
 import { CanvasRenderer } from './canvas/renderer.ts';
 import { AudioEngine } from './engine/audio.ts';
+import type { ActionEmoteId, SkillId } from './data/skills.ts';
 import { GameEngine } from './engine/game.ts';
 import { Scene3DRenderer, type NearbyPrompt } from './scene3d/renderer3d.ts';
 import type { HotbarItemId, WaterZone } from './types.ts';
@@ -34,6 +35,8 @@ function bootstrap(): void {
   const sprintLabel = document.getElementById('sprint-label');
   const jumpBtn = document.getElementById('btn-jump') as HTMLButtonElement | null;
   const waveBtn = document.getElementById('btn-wave') as HTMLButtonElement | null;
+  const skillDock = document.getElementById('skill-dock');
+  const actionDrawer = document.getElementById('action-emote-drawer');
   const vehicleBtn = document.getElementById('btn-vehicle') as HTMLButtonElement | null;
   const vehicleIcon = document.getElementById('btn-vehicle-icon');
   const vehicleLabel = document.getElementById('btn-vehicle-label');
@@ -229,7 +232,31 @@ function bootstrap(): void {
     if (waveBtn) {
       waveBtn.addEventListener('click', () => {
         waveBtn.blur();
-        r3d.triggerEmote('wave');
+        if (actionDrawer) {
+          actionDrawer.hidden = !actionDrawer.hidden;
+        } else {
+          r3d.triggerEmote('wave');
+        }
+      });
+    }
+    if (actionDrawer) {
+      actionDrawer.querySelectorAll<HTMLButtonElement>('.action-emote-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          btn.blur();
+          const emote = btn.dataset.emote as ActionEmoteId | undefined;
+          if (!emote) return;
+          r3d.triggerEmote(emote);
+          actionDrawer.hidden = true;
+        });
+      });
+    }
+    if (skillDock) {
+      skillDock.querySelectorAll<HTMLButtonElement>('.skill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          btn.blur();
+          const sk = btn.dataset.skill as SkillId | undefined;
+          if (sk) r3d.castSkill(sk);
+        });
       });
     }
     if (nearbyBtn) {
@@ -402,6 +429,20 @@ function bootstrap(): void {
         playerHpVal.textContent = `${hpState.hp}/${hpState.maxHp}`;
         playerHpFill.style.width = `${pct}%`;
         playerHpPill.classList.toggle('is-low', pct <= 35);
+      }
+      if (skillDock) {
+        const cds = scene3d.getSkillCooldowns();
+        skillDock.querySelectorAll<HTMLButtonElement>('.skill-btn').forEach((btn) => {
+          const sk = btn.dataset.skill as SkillId | undefined;
+          if (!sk) return;
+          const rem = cds[sk] ?? 0;
+          const cdEl = btn.querySelector<HTMLElement>('.skill-cd');
+          btn.classList.toggle('is-cd', rem > 0.05);
+          if (cdEl) {
+            cdEl.hidden = rem <= 0.05;
+            if (rem > 0.05) cdEl.textContent = `${rem.toFixed(1)}s`;
+          }
+        });
       }
       if (vehicleBtn && vehicleIcon && vehicleLabel) {
         const vs = scene3d.getVehicleStatus();
