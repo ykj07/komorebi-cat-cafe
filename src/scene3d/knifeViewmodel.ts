@@ -309,6 +309,7 @@ export class KnifeViewmodelRig {
   private slashArc: THREE.Mesh;
   private slashArcMat: THREE.MeshBasicMaterial;
   private inspectRing: THREE.Mesh;
+  private inspectRing2: THREE.Mesh;
   private inspectRingMat: THREE.MeshBasicMaterial;
   private bladeKeyLight: THREE.PointLight;
   private bladeRimLight: THREE.PointLight;
@@ -329,7 +330,8 @@ export class KnifeViewmodelRig {
   private isHeavySlash = false;
   private slashDir = 1;
   private inspectTimer = 0;
-  private readonly inspectDuration = 2.4;
+  private inspectVariant = 0;
+  private readonly inspectDuration = 3.2;
 
   constructor() {
     this.root.add(this.pivot);
@@ -415,7 +417,7 @@ export class KnifeViewmodelRig {
     this.slashArc.visible = false;
     this.root.add(this.slashArc);
 
-    // Flashy glowing spin-trail ring visible during multi-stage F inspect!
+    // Dual Valorant-style glowing spin-trail halos visible during multi-stage F inspect!
     this.inspectRingMat = new THREE.MeshBasicMaterial({
       color: '#7cf7ff',
       transparent: true,
@@ -423,10 +425,15 @@ export class KnifeViewmodelRig {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    this.inspectRing = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.175, 32, 1, 0, Math.PI * 1.35), this.inspectRingMat);
-    this.inspectRing.position.set(-0.04, 0.05, -0.02);
+    this.inspectRing = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.165, 32, 1, 0, Math.PI * 1.4), this.inspectRingMat);
+    this.inspectRing.position.set(-0.08, 0.05, -0.02);
     this.inspectRing.visible = false;
     this.root.add(this.inspectRing);
+
+    this.inspectRing2 = new THREE.Mesh(new THREE.RingGeometry(0.19, 0.225, 36, 1, Math.PI * 0.25, Math.PI * 1.25), this.inspectRingMat);
+    this.inspectRing2.position.set(-0.08, 0.05, -0.03);
+    this.inspectRing2.visible = false;
+    this.root.add(this.inspectRing2);
 
     this.buildTacticalKnife();
     this.buildKarambit();
@@ -936,12 +943,19 @@ export class KnifeViewmodelRig {
   }
 
   public triggerInspect(): void {
+    // Cycle 3 distinct Valorant-style inspect choreographies every time player presses F!
+    if (this.inspectTimer > 0.25) {
+      this.inspectVariant = (this.inspectVariant + 1) % 3;
+    } else {
+      this.inspectVariant = (this.inspectVariant + 1) % 3;
+    }
     this.inspectTimer = this.inspectDuration;
   }
 
   public update(dt: number, elapsed: number): void {
     this.pivot.position.set(0, 0, 0);
     this.pivot.rotation.set(0, 0, 0);
+    this.bladeKeyLight.position.set(-0.28, 0.36, 0.42);
 
     // Animated UV energy flow for animated Mythic/Collector skins (RGX, Kuronami, Reaver, Champions!)
     const skin = getKnifeSkinDef(this.currentSkin);
@@ -953,7 +967,7 @@ export class KnifeViewmodelRig {
     if (this.emberGroup.visible) {
       for (const e of this.emberMeshes) {
         const t = elapsed * e.speed + e.phase;
-        const rise = ((t * 0.28) % 1);
+        const rise = (t * 0.28) % 1;
         e.mesh.position.set(
           Math.cos(t) * e.radius,
           -0.02 + rise * 0.32,
@@ -987,6 +1001,7 @@ export class KnifeViewmodelRig {
       this.slashArc.rotation.z = (p * 2.4 - 1.2) * this.slashDir;
       this.slashArc.scale.setScalar((this.isHeavySlash ? 1.35 : 0.88) + p * 0.65);
       this.inspectRing.visible = false;
+      this.inspectRing2.visible = false;
       return;
     }
 
@@ -994,76 +1009,148 @@ export class KnifeViewmodelRig {
 
     if (this.inspectTimer > 0) {
       this.inspectTimer = Math.max(0, this.inspectTimer - dt);
-      const p = 1 - this.inspectTimer / this.inspectDuration; // 0 -> 1 over 2.4s
+      const p = 1 - this.inspectTimer / this.inspectDuration; // 0 -> 1 over 3.2s
+      const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
       const env = Math.sin(p * Math.PI);
 
-      // Glowing dynamic spin-trail halo follows the flourish!
-      this.inspectRing.visible = p > 0.05 && p < 0.92;
-      this.inspectRingMat.opacity = env * 0.68;
-      this.inspectRing.rotation.z = -elapsed * 14;
-      this.inspectRing.scale.setScalar(0.85 + Math.sin(p * Math.PI * 3) * 0.22);
+      // Dynamic studio light sweep across the 1024px Damascus blade during inspect!
+      this.bladeKeyLight.position.set(-0.4 + Math.sin(p * Math.PI * 2) * 0.65, 0.25 + Math.cos(p * Math.PI * 2) * 0.3, 0.48);
 
+      // Dual counter-rotating Valorant spin-trail energy halos!
+      const showRings = p > 0.04 && p < 0.94 && this.inspectVariant !== 2;
+      this.inspectRing.visible = showRings;
+      this.inspectRing2.visible = showRings;
+      this.inspectRingMat.opacity = env * 0.62;
+      this.inspectRing.rotation.z = -elapsed * 15;
+      this.inspectRing2.rotation.z = elapsed * 10;
+      this.inspectRing.scale.setScalar(0.88 + Math.sin(p * Math.PI * 4) * 0.22);
+      this.inspectRing2.scale.setScalar(0.95 + Math.cos(p * Math.PI * 3) * 0.18);
+
+      if (this.inspectVariant === 1) {
+        // VARIANT 1: Valorant Reaver / Kuronami "Infinity Gyro Loop" — 10-revolution high-speed hypnotic spin + snap catch!
+        const lift = Math.sin(Math.min(1, p / 0.15) * Math.PI * 0.5) * (p > 0.85 ? (1 - p) / 0.15 : 1);
+        const wobble = Math.sin(p * Math.PI * 6) * 0.18;
+        this.pivot.position.set(-0.15 * lift, 0.06 * lift + Math.sin(p * Math.PI * 4) * 0.025, -0.05 * lift);
+        this.pivot.rotation.set(p * Math.PI * 16, 0.55 * lift + wobble, 0.32 * lift + Math.cos(p * Math.PI * 4) * 0.15);
+        return;
+      }
+
+      if (this.inspectVariant === 2) {
+        // VARIANT 2: Valorant "Slow-Mo Skin Showcase" — centers blade & flips both sculpted 19K-tri faces under sweeping light!
+        const inOut = p < 0.18 ? ease(p / 0.18) : p > 0.82 ? ease((1 - p) / 0.18) : 1;
+        const mid = Math.max(0, Math.min(1, (p - 0.18) / 0.64));
+        const flipY = ease(mid) * Math.PI * 2;
+        this.pivot.position.set(-0.17 * inOut, 0.05 * inOut + Math.sin(mid * Math.PI * 2) * 0.02, 0.06 * inOut);
+        this.pivot.rotation.set(
+          -0.25 * inOut + Math.sin(mid * Math.PI * 2) * 0.28,
+          0.35 * inOut + flipY,
+          0.72 * inOut + Math.sin(mid * Math.PI) * 0.25,
+        );
+        return;
+      }
+
+      // VARIANT 0: Authentic Signature Valorant Choreography per Weapon Class!
       if (this.currentModel === 'karambit') {
-        // 3-Stage CS2/Valorant Karambit: 3x Rapid Reverse Spin -> Mid-Air Toss-Catch -> 3x Forward Gyro & Gleam!
-        if (p < 0.38) {
-          const t = p / 0.38;
-          this.pivot.position.set(-0.08 * t, 0.05 * t, -0.05 * t);
-          this.pivot.rotation.set(t * Math.PI * 6, 0.35 * t, 0.2 * t);
-        } else if (p < 0.65) {
-          const t = (p - 0.38) / 0.27;
+        // Reaver / Prime Karambit: 5x Ring Spin -> Vertical Toss -> Mid-Air Catch -> Reverse Wrist Gleam!
+        if (p < 0.34) {
+          const t = ease(p / 0.34);
+          this.pivot.position.set(-0.12 * t, 0.05 * t, -0.04 * t);
+          this.pivot.rotation.set(t * Math.PI * 10, 0.42 * t, 0.22 * t);
+        } else if (p < 0.62) {
+          const t = (p - 0.34) / 0.28;
           const arc = Math.sin(t * Math.PI);
-          this.pivot.position.set(-0.1, 0.05 + arc * 0.14, -0.06 - arc * 0.04);
-          this.pivot.rotation.set(Math.PI * 6 + t * Math.PI * 2, 0.35 + arc * 0.9, 0.2 + arc * 0.8);
+          this.pivot.position.set(-0.12 - arc * 0.05, 0.05 + arc * 0.18, -0.04 - arc * 0.05);
+          this.pivot.rotation.set(Math.PI * 10 + t * Math.PI * 4, 0.42 + arc * 1.1, 0.22 + arc * 0.9);
         } else {
-          const t = (p - 0.65) / 0.35;
+          const t = ease((p - 0.62) / 0.38);
           const back = 1 - t;
-          this.pivot.position.set(-0.1 * back, 0.05 * back, -0.06 * back);
-          this.pivot.rotation.set(-t * Math.PI * 4, 0.35 * back, 0.2 * back);
+          this.pivot.position.set(-0.12 * back, 0.05 * back, -0.04 * back);
+          this.pivot.rotation.set(-t * Math.PI * 4, 0.42 * back + Math.sin(t * Math.PI) * 0.9, 0.22 * back);
         }
       } else if (this.currentModel === 'butterfly') {
-        // 4-Stage Balisong: Y2K Rollover -> Aerial Wide-Fan Spin -> Zero-G Flip -> Crisp Snap Lock-In!
-        const flap = Math.sin(p * Math.PI * 8);
+        // RGX 11z Pro 6-Stage Balisong: Y2K Rollover -> Fanning Whirl -> Behind-the-8-Ball Aerial -> Flat Showcase -> Double Snap!
+        const flap = Math.sin(p * Math.PI * 10);
         if (this.butterflyLeftHandle && this.butterflyRightHandle) {
-          const fanOpen = p > 0.25 && p < 0.78 ? 2.25 : 1.75;
+          const fanOpen = p > 0.2 && p < 0.8 ? 2.3 : 1.7;
           this.butterflyLeftHandle.rotation.x = flap * fanOpen;
           this.butterflyRightHandle.rotation.x = -flap * fanOpen;
         }
-        const hop = Math.sin(Math.min(1, Math.max(0, (p - 0.25) / 0.5)) * Math.PI);
-        this.pivot.position.set(-0.09 * env, 0.05 * env + hop * 0.1, -0.05 * env);
-        this.pivot.rotation.set(
-          Math.sin(p * Math.PI * 3) * 0.75,
-          p * Math.PI * 4,
-          Math.cos(p * Math.PI * 4) * 0.55,
-        );
+        if (p < 0.45) {
+          const t = p / 0.45;
+          this.pivot.position.set(-0.12 * Math.sin(t * Math.PI * 0.5), 0.06 * t, -0.04 * t);
+          this.pivot.rotation.set(Math.sin(t * Math.PI * 4) * 0.85, t * Math.PI * 4, Math.cos(t * Math.PI * 4) * 0.65);
+        } else if (p < 0.72) {
+          const t = (p - 0.45) / 0.27;
+          const hop = Math.sin(t * Math.PI);
+          this.pivot.position.set(-0.14, 0.06 + hop * 0.14, -0.04 + hop * 0.04);
+          this.pivot.rotation.set(t * Math.PI * 2, Math.PI * 4 + hop * 0.7, 0.75 * hop);
+        } else {
+          const t = ease((p - 0.72) / 0.28);
+          const back = 1 - t;
+          this.pivot.position.set(-0.14 * back, 0.06 * back, -0.04 * back);
+          this.pivot.rotation.set(0, 0.6 * back, 0.4 * back);
+        }
       } else if (this.currentModel === 'kunai') {
-        // 1080° High-Speed Shinobi Ring Tornado -> Toss & Reverse Catch!
-        const toss = p > 0.45 && p < 0.75 ? Math.sin(((p - 0.45) / 0.3) * Math.PI) : 0;
-        this.pivot.position.set(-0.08 * env, 0.05 * env + toss * 0.15, -0.05 * env);
-        this.pivot.rotation.set(p * Math.PI * 6, env * 0.55, toss * Math.PI * 2);
-      } else if (this.currentModel === 'katana' || this.currentModel === 'greatsword') {
-        // Iaido Draw Sweep -> Figure-8 Diagonal Sword Twirl -> Dramatic Edge Gleam!
-        const fig8 = Math.sin(p * Math.PI * 2);
-        const fig8Cos = Math.cos(p * Math.PI * 4);
-        this.pivot.position.set(-0.12 * env + fig8 * 0.08, 0.06 * env + fig8Cos * 0.04, -0.08 * env);
-        this.pivot.rotation.set(
-          0.45 * env + Math.sin(p * Math.PI * 2) * 0.65,
-          -1.25 * env + p * Math.PI * 2,
-          0.75 * env + fig8 * 0.55,
-        );
+        // Kuronami / Jett Kunai: Zero-G Telekinetic Horizontal Orbit + 1440° Spin -> Reverse Palm Catch!
+        if (p < 0.72) {
+          const t = p / 0.72;
+          const lift = Math.sin(Math.min(1, t / 0.2) * Math.PI * 0.5);
+          const orb = t * Math.PI * 2;
+          this.pivot.position.set(-0.14 * lift + Math.cos(orb) * 0.07 * lift, 0.07 * lift + Math.sin(orb * 2) * 0.04, -0.06 * lift);
+          this.pivot.rotation.set(t * Math.PI * 8, orb, Math.sin(orb) * 0.65);
+        } else {
+          const t = ease((p - 0.72) / 0.28);
+          const back = 1 - t;
+          this.pivot.position.set(-0.14 * back, 0.07 * back, -0.06 * back);
+          this.pivot.rotation.set(0, 0.5 * back, -t * Math.PI * 2);
+        }
+      } else if (this.currentModel === 'katana') {
+        // Oni / RGX Katana: Swift Iaido Draw -> Overhead Figure-8 Samurai Twirl -> Slow Horizontal Mirror-Check!
+        if (p < 0.42) {
+          const t = ease(p / 0.42);
+          const fig8 = Math.sin(t * Math.PI * 2);
+          this.pivot.position.set(-0.14 * t + fig8 * 0.07, 0.06 * t + Math.cos(t * Math.PI * 2) * 0.04, -0.06 * t);
+          this.pivot.rotation.set(0.55 * t + fig8 * 0.6, -1.1 * t + t * Math.PI * 2, 0.85 * t);
+        } else if (p < 0.82) {
+          const t = (p - 0.42) / 0.4;
+          // Iconic slow horizontal katana showcase across screen
+          this.pivot.position.set(-0.18 + Math.sin(t * Math.PI) * 0.04, 0.05, 0.04);
+          this.pivot.rotation.set(-0.2 + Math.sin(t * Math.PI) * 0.35, -0.35 + t * 0.9, 1.18 - t * 0.25);
+        } else {
+          const t = ease((p - 0.82) / 0.18);
+          const back = 1 - t;
+          this.pivot.position.set(-0.18 * back, 0.05 * back, 0.04 * back);
+          this.pivot.rotation.set(-0.2 * back, 0.55 * back, 0.93 * back);
+        }
+      } else if (this.currentModel === 'greatsword') {
+        // Ruination / Sentinels of Light Greatsword: Arcane Zero-G Levitation Spin -> Heavy Heroic Catch!
+        const lift = p < 0.2 ? ease(p / 0.2) : p > 0.82 ? ease((1 - p) / 0.18) : 1;
+        const floatY = Math.sin(p * Math.PI * 3) * 0.035;
+        this.pivot.position.set(-0.16 * lift, 0.08 * lift + floatY, -0.04 * lift);
+        this.pivot.rotation.set(0.28 * lift, p * Math.PI * 4, 0.55 * lift + Math.sin(p * Math.PI * 2) * 0.22);
       } else {
-        // M9 Tactical: Crisp Vertical Aerial Toss-Flip -> Reverse Catch -> Blade Showcase!
-        const toss = p < 0.55 ? Math.sin((p / 0.55) * Math.PI) : 0;
-        this.pivot.position.set(-0.1 * env, 0.04 * env + toss * 0.14, -0.06 * env);
-        this.pivot.rotation.set(
-          p < 0.55 ? (p / 0.55) * Math.PI * 4 : Math.sin(((p - 0.55) / 0.45) * Math.PI) * 0.45,
-          -1.05 * env,
-          0.55 * env,
-        );
+        // Xenohunter Tactical Knife: Reverse-Grip Flip -> Back-of-Hand Roll -> 720° Toss -> Bevel Tilt!
+        if (p < 0.35) {
+          const t = ease(p / 0.35);
+          this.pivot.position.set(-0.1 * t, 0.04 * t, -0.04 * t);
+          this.pivot.rotation.set(t * Math.PI, -0.8 * t, 0.4 * t);
+        } else if (p < 0.68) {
+          const t = (p - 0.35) / 0.33;
+          const arc = Math.sin(t * Math.PI);
+          this.pivot.position.set(-0.12, 0.04 + arc * 0.16, -0.04);
+          this.pivot.rotation.set(Math.PI + t * Math.PI * 4, -0.8 + arc * 0.6, 0.4 + arc * 0.5);
+        } else {
+          const t = ease((p - 0.68) / 0.32);
+          const back = 1 - t;
+          this.pivot.position.set(-0.12 * back, 0.04 * back, -0.04 * back);
+          this.pivot.rotation.set(0.35 * Math.sin(t * Math.PI), -0.8 * back, 0.4 * back);
+        }
       }
       return;
     }
 
     this.inspectRing.visible = false;
+    this.inspectRing2.visible = false;
     // Subtle idle metallic shimmer breath
     this.pivot.rotation.z = Math.sin(elapsed * 2.2) * 0.022;
   }

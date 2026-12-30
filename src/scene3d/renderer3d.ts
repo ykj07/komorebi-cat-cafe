@@ -224,6 +224,8 @@ export class Scene3DRenderer {
     thunder_storm: 0,
     meteor: 0,
     blade_domain: 0,
+    frost_nova: 0,
+    void_singularity: 0,
   };
   private battleFuryTimer = 0;
   private playerEmoteDuration = 1.5;
@@ -1733,6 +1735,102 @@ export class Scene3DRenderer {
       return true;
     }
 
+    if (id === 'frost_nova') {
+      this.engine.audio.playSkillHeal();
+      this.engine.audio.playSkillWhirlwind();
+      this.skillVfx.spawnFrostDomain(this.playerPos);
+      this.spawn3DBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)), 0x8cf4ff, 34);
+      const maxHp = this.engine.getMaxPlayerHp();
+      this.playerHp = Math.min(maxHp, this.playerHp + 30);
+
+      const dmg = Math.round(260 * skillPow);
+      let hits = 0;
+      let totalCoins = 0;
+      for (const mesh of this.enemies.hitMeshes) {
+        if (!mesh.parent || !mesh.parent.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        if (Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z) <= 13.0) {
+          const eRes = this.enemies.applyHit(mesh, dmg);
+          if (eRes) {
+            hits++;
+            this.spawn3DBurst(wp, 0xb8f7ff, 22);
+            if (eRes.defeated) {
+              this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
+              totalCoins += eRes.bountyCoins;
+            }
+            this.damagePopups3D.push({
+              pos: wp.clone().add(new THREE.Vector3(0, 1.1, 0)),
+              text: eRes.defeated ? `❄️ -${dmg} 冰封碎灭!` : `❄️ -${dmg} 冻结`,
+              color: '#8cf4ff',
+              crit: true,
+              life: 0,
+              maxLife: 1.25,
+            });
+          }
+        }
+      }
+      if (hits > 0) this.onHitMarker?.(true, totalCoins, 8);
+      return true;
+    }
+
+    if (id === 'void_singularity') {
+      this.engine.audio.playSkillThunder();
+      let cx = this.playerPos.x + fwd.x * 11;
+      let cz = this.playerPos.z + fwd.z * 11;
+      let bestDist = 26;
+      for (const mesh of this.enemies.hitMeshes) {
+        if (!mesh.parent || !mesh.parent.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        const d = Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          cx = wp.x;
+          cz = wp.z;
+        }
+      }
+      const centerPos = new THREE.Vector3(cx, getGroundHeight(cx, cz), cz);
+      this.skillVfx.spawnVoidSingularity(centerPos);
+      this.spawn3DBurst(centerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), 0xc066ff, 38);
+
+      const dmg = Math.round(390 * skillPow);
+      let hits = 0;
+      let totalCoins = 0;
+      for (const mesh of this.enemies.hitMeshes) {
+        if (!mesh.parent || !mesh.parent.visible) continue;
+        const wp = new THREE.Vector3();
+        mesh.getWorldPosition(wp);
+        const d = Math.hypot(wp.x - cx, wp.z - cz);
+        if (d <= 16.0) {
+          // Pull enemies toward the black hole singularity!
+          if (mesh.parent) {
+            mesh.parent.position.x = mesh.parent.position.x * 0.35 + cx * 0.65;
+            mesh.parent.position.z = mesh.parent.position.z * 0.35 + cz * 0.65;
+          }
+          const eRes = this.enemies.applyHit(mesh, dmg);
+          if (eRes) {
+            hits++;
+            this.spawn3DBurst(centerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xff9e44, 20);
+            if (eRes.defeated) {
+              this.engine.recordEnemyKill(eRes.name, eRes.bountyCoins, eRes.bountyHearts);
+              totalCoins += eRes.bountyCoins;
+            }
+            this.damagePopups3D.push({
+              pos: wp.clone().add(new THREE.Vector3(0, 1.2, 0)),
+              text: eRes.defeated ? `🌀 -${dmg} 虚空湮灭!` : `🌀 -${dmg} 引力坍缩`,
+              color: '#d47aff',
+              crit: true,
+              life: 0,
+              maxLife: 1.35,
+            });
+          }
+        }
+      }
+      if (hits > 0) this.onHitMarker?.(true, totalCoins, Math.round(bestDist));
+      return true;
+    }
+
     return false;
   }
 
@@ -2001,6 +2099,12 @@ export class Scene3DRenderer {
       } else if (!this.fishingVisual.active && (e.code === 'KeyU' || lowerKey === 'u')) {
         e.preventDefault();
         this.castSkill('blade_domain');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyY' || lowerKey === 'y')) {
+        e.preventDefault();
+        this.castSkill('frost_nova');
+      } else if (!this.fishingVisual.active && (e.code === 'KeyO' || lowerKey === 'o')) {
+        e.preventDefault();
+        this.castSkill('void_singularity');
       } else if (e.code === 'KeyV' || lowerKey === 'v') {
         e.preventDefault();
         this.engine.audio.unlock();
@@ -2040,19 +2144,37 @@ export class Scene3DRenderer {
       }
     });
 
-    // Right-click on canvas toggles 4× Sniper Scope OR triggers Heavy Knife Slash!
-    this.webglCanvas.addEventListener('contextmenu', (e) => {
-      if (this.activeHotbarItem === 'knife') {
+    // v24.0 Always suppress browser context menu on game canvas & during pointer lock
+    const suppressContextMenu = (e: MouseEvent) => {
+      if (this.isPointerLocked || e.target === this.webglCanvas) {
         e.preventDefault();
+      }
+    };
+    this.webglCanvas.addEventListener('contextmenu', suppressContextMenu);
+    window.addEventListener('contextmenu', suppressContextMenu);
+
+    const handleRightClickDown = (e: PointerEvent | MouseEvent) => {
+      e.preventDefault();
+      if (this.activeHotbarItem === 'knife') {
         this.slashKnife(true);
       } else if (this.activeHotbarItem === 'sniper' || this.isScoped) {
-        e.preventDefault();
         this.toggleSniperScope();
+      } else if (this.isWeaponEquipped()) {
+        // Tactical ADS Aim-Down-Sights Zoom while holding right-click on rifle/pistol/shotgun/smg!
+        this.camera.fov = 31;
+        this.camera.updateProjectionMatrix();
+        this.engine.audio.playDryFire();
+      } else if (this.currentNearbyPrompt) {
+        this.currentNearbyPrompt.action();
       }
-    });
+    };
 
+    // Listen on window when pointer-locked (because pointerlock events target document/canvas)
     this.webglCanvas.addEventListener('pointerdown', (e) => {
-      if (e.button === 2) return;
+      if (e.button === 2) {
+        handleRightClickDown(e);
+        return;
+      }
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.dragMovedDist = 0;
       if (this.isFirstPerson) {
@@ -2070,8 +2192,21 @@ export class Scene3DRenderer {
       }
     });
 
+    window.addEventListener('pointerdown', (e) => {
+      if (this.isPointerLocked && e.button === 2 && e.target !== this.webglCanvas) {
+        handleRightClickDown(e);
+      }
+    });
+
     window.addEventListener('pointerup', (e) => {
-      if (e.button === 2) return;
+      if (e.button === 2) {
+        // Release ADS zoom cleanly if not in sniper scope
+        if (!this.isScoped && this.camera.fov !== 42) {
+          this.camera.fov = 42;
+          this.camera.updateProjectionMatrix();
+        }
+        return;
+      }
       const wasAutoFiring = this.isTriggerHeld;
       this.isTriggerHeld = false;
       if (this.isDraggingFpv) {
@@ -2450,7 +2585,7 @@ export class Scene3DRenderer {
     if (this.battleFuryTimer > 0) {
       this.battleFuryTimer = Math.max(0, this.battleFuryTimer - safeDt);
     }
-    for (const sk of ['dash', 'whirlwind', 'heal_nova', 'thunder_storm', 'meteor', 'blade_domain'] as SkillId[]) {
+    for (const sk of ['dash', 'whirlwind', 'heal_nova', 'thunder_storm', 'meteor', 'blade_domain', 'frost_nova', 'void_singularity'] as SkillId[]) {
       if (this.skillCooldowns[sk] > 0) {
         this.skillCooldowns[sk] = Math.max(0, this.skillCooldowns[sk] - safeDt);
       }
@@ -4038,6 +4173,8 @@ export class Scene3DRenderer {
     else if (skillId === 'thunder_storm') this.skillVfx.spawnLightningBolt(p);
     else if (skillId === 'meteor') this.skillVfx.spawnMeteorImpact(p);
     else if (skillId === 'blade_domain') this.skillVfx.spawnBladeDomain(p);
+    else if (skillId === 'frost_nova') this.skillVfx.spawnFrostDomain(p);
+    else if (skillId === 'void_singularity') this.skillVfx.spawnVoidSingularity(p);
     else this.skillVfx.spawnActionRing(p, '#7cf7ff', 1.4);
   }
 }

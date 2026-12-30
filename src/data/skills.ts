@@ -4,7 +4,9 @@ export type SkillId =
   | 'heal_nova'
   | 'thunder_storm'
   | 'meteor'
-  | 'blade_domain';
+  | 'blade_domain'
+  | 'frost_nova'
+  | 'void_singularity';
 
 export type ActionEmoteId = 'wave' | 'cheer' | 'dance' | 'backflip' | 'meditate' | 'bow';
 
@@ -96,6 +98,28 @@ export const SKILL_DEFS: SkillDef[] = [
     cooldownSec: 20,
     accentColor: '#66f0ff',
     description: '召唤 12 柄凌空浮游灵剑结成护体剑阵，齐射贯穿 24 米内全部敌人造成 320+ 暴击！',
+  },
+  {
+    id: 'frost_nova',
+    key: 'Y',
+    code: 'KeyY',
+    name: '极寒冰封 · 晶刺领域',
+    shortName: '冰封',
+    icon: '❄️',
+    cooldownSec: 13,
+    accentColor: '#7ce8ff',
+    description: '展开六芒寒冰法阵并破土爆发 16 道水晶冰锥，冻结碎裂 13 米内全敌造成 260+ 冰爆伤害并回复 +30 护盾生命！',
+  },
+  {
+    id: 'void_singularity',
+    key: 'O',
+    code: 'KeyO',
+    name: '虚空黑洞 · 引力坍缩',
+    shortName: '黑洞',
+    icon: '🌀',
+    cooldownSec: 18,
+    accentColor: '#c066ff',
+    description: '在前方召唤紫金吸积盘虚空黑洞，强力牵引 16 米内全部敌人聚怪并引爆 390+ 超新星毁灭冲击！',
   },
 ];
 
