@@ -12,7 +12,8 @@ export type GearPassiveId =
   | 'golden_bait'
   | 'sonar_radar'
   | 'boat_engine'
-  | 'armor_vest';
+  | 'armor_vest'
+  | 'skill_mastery';
 
 export type EquipmentId = FirearmId | GearPassiveId;
 
@@ -280,6 +281,9 @@ export interface GameSaveState {
   ownedKnifeSkins: KnifeSkinId[];
   equippedKnife: KnifeModelId;
   equippedKnifeSkin: KnifeSkinId;
+  playerLevel: number;
+  playerXp: number;
+  syncGunSkin: boolean;
   specialBuffId: SpecialBrewId | null;
   specialBuffRemaining: number;
   stats: GameStats;

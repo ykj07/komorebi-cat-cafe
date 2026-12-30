@@ -955,18 +955,79 @@ export class GameEngine {
   }
 
   public getMaxPlayerHp(): number {
-    return 100 + this.getArmorVestLevel() * 40;
+    const lv = Math.max(1, this.state.playerLevel ?? 1);
+    return 100 + this.getArmorVestLevel() * 40 + (lv - 1) * 10;
+  }
+
+  public getXpForNextLevel(level = this.state.playerLevel ?? 1): number {
+    return Math.round(80 + (level - 1) * 55 + Math.pow(level - 1, 1.35) * 18);
+  }
+
+  public getLevelDamageMultiplier(): number {
+    const lv = Math.max(1, this.state.playerLevel ?? 1);
+    return 1 + (lv - 1) * 0.06;
+  }
+
+  public getSkillCooldownMultiplier(): number {
+    return Math.max(0.5, 1 - this.getEquipmentLevel('skill_mastery') * 0.15);
+  }
+
+  public getSkillPowerMultiplier(): number {
+    return (1 + this.getEquipmentLevel('skill_mastery') * 0.25) * this.getLevelDamageMultiplier();
+  }
+
+  public toggleSyncGunSkin(): boolean {
+    this.state.syncGunSkin = !this.state.syncGunSkin;
+    this.audio.unlock();
+    this.audio.playSparkle();
+    this.pushToast(
+      '🔫',
+      this.state.syncGunSkin ? '已开启枪皮同步涂装！' : '已切换回原版战术枪身',
+      this.state.syncGunSkin ? '当前刀皮炫彩材质将同步涂装所有枪械！' : '枪械恢复默认金属涂装',
+    );
+    this.saveNow();
+    this.notify();
+    return this.state.syncGunSkin;
+  }
+
+  public onPlayerLevelUp?: (newLevel: number) => void;
+
+  public grantXp(amount: number): boolean {
+    if (amount <= 0) return false;
+    this.state.playerLevel = Math.max(1, this.state.playerLevel ?? 1);
+    this.state.playerXp = (this.state.playerXp ?? 0) + Math.round(amount);
+    let leveledUp = false;
+    while (this.state.playerXp >= this.getXpForNextLevel(this.state.playerLevel)) {
+      this.state.playerXp -= this.getXpForNextLevel(this.state.playerLevel);
+      this.state.playerLevel += 1;
+      leveledUp = true;
+      const lv = this.state.playerLevel;
+      const bonusCoins = 35 + lv * 15;
+      this.addCoins(bonusCoins);
+      this.audio.playSkillHeal();
+      this.pushToast(
+        '🌟',
+        `恭喜升级！达到 Lv.${lv}！`,
+        `生命上限 +10 · 全伤害 +6% · 升级礼金 +${bonusCoins} 🪙`,
+      );
+      this.onPlayerLevelUp?.(lv);
+    }
+    return leveledUp;
   }
 
   public recordEnemyKill(name: string, coins: number, hearts: number): void {
     this.audio.unlock();
     this.state.totalTargetsHit += 1;
     this.state.totalTargetsDestroyed += 1;
-    this.addCoins(coins);
+    const lvCoinMult = 1 + ((this.state.playerLevel ?? 1) - 1) * 0.05;
+    const finalCoins = Math.round(coins * lvCoinMult);
+    this.addCoins(finalCoins);
     if (hearts > 0) this.addHearts(hearts);
+    const xpGain = coins >= 180 ? 150 : coins >= 80 ? 65 : 35;
+    this.grantXp(xpGain);
     this.audio.playCoin();
     this.audio.playSparkle();
-    this.pushToast('⚔️', `击败敌人：${name}！`, `缴获战利品 +${coins} 🪙 +${hearts} 💛`);
+    this.pushToast('⚔️', `击败敌人：${name}！`, `战利品 +${finalCoins} 🪙 +${hearts} 💛 +${xpGain} EXP`);
     this.saveNow();
     this.notify();
   }
@@ -977,7 +1038,8 @@ export class GameEngine {
     this.audio.playSparkle();
     this.addCoins(120);
     this.addHearts(6);
-    this.pushToast('👑', '开启海盗宝藏岛黄金宝箱！', '获得传奇秘宝 +120 🪙 +6 💛（90秒后重新刷新）');
+    this.grantXp(80);
+    this.pushToast('👑', '开启海盗宝藏岛黄金宝箱！', '获得传奇秘宝 +120 🪙 +6 💛 +80 EXP（90秒后刷新）');
     this.saveNow();
     this.notify();
   }
@@ -1081,6 +1143,7 @@ export class GameEngine {
     this.audio.unlock();
     this.state.totalTargetsHit += 1;
     if (destroyed) this.state.totalTargetsDestroyed += 1;
+    this.grantXp(destroyed ? 14 : 4);
 
     let base = destroyed ? (bullseye ? 42 : 26) : (bullseye ? 9 : 4);
     base = Math.round(base * bountyMult);

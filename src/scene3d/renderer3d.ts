@@ -549,6 +549,19 @@ export class Scene3DRenderer {
     this.skillVfx = new SkillVfxSystem();
     this.scene.add(this.skillVfx.group);
     this.playerHp = this.engine.getMaxPlayerHp();
+    this.engine.onPlayerLevelUp = (newLv: number) => {
+      this.playerHp = this.engine.getMaxPlayerHp();
+      this.skillVfx.spawnHealNova(this.playerPos);
+      this.spawn3DBurst(new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.5, this.playerPos.z), 0xffd64d, 30);
+      this.damagePopups3D.push({
+        pos: new THREE.Vector3(this.playerPos.x, this.playerPos.y + 2.4, this.playerPos.z),
+        text: `🌟 LEVEL UP Lv.${newLv}!`,
+        color: '#ffe066',
+        crit: true,
+        life: 0,
+        maxLife: 1.4,
+      });
+    };
 
     // v8.0 Valley & Ocean Shooting Range Targets (Boards, Buoys, Balloons)!
     this.shootingRange = new ShootingRangeSystem();
@@ -719,7 +732,7 @@ export class Scene3DRenderer {
     }
     this.activeHotbarItem = item;
     if (item === 'knife') {
-      this.fpvWeapons.setKnifeAppearance(this.engine.getEquippedKnife(), this.engine.getEquippedKnifeSkin());
+      this.syncKnifeAppearance();
       this.engine.audio.playKnifeInspect();
     }
     this.fpvWeapons.setItem(item);
@@ -736,7 +749,26 @@ export class Scene3DRenderer {
   }
 
   public syncKnifeAppearance(): void {
-    this.fpvWeapons.setKnifeAppearance(this.engine.getEquippedKnife(), this.engine.getEquippedKnifeSkin());
+    this.fpvWeapons.setKnifeAppearance(
+      this.engine.getEquippedKnife(),
+      this.engine.getEquippedKnifeSkin(),
+      this.engine.state.syncGunSkin,
+    );
+  }
+
+  /** v18.0 Live open-sea / Outer Pirate Island compass objective banner */
+  public getNavigationHint(): string | null {
+    const dOuter = Math.hypot(this.playerPos.x - OUTER_ISLAND.x, this.playerPos.z - OUTER_ISLAND.z);
+    if (this.activeVehicle === 'boat') {
+      if (dOuter <= 34) {
+        return '⚓ 已接近「海盗宝藏岛」北岸码头！按 B 键登岛挑战 👑黑胡子海盗王';
+      }
+      return `🧭 远洋航行中 · 距「海盗宝藏岛」${Math.round(dOuter)}m · 按 E 随时深海抛竿`;
+    }
+    if (dOuter <= OUTER_ISLAND.radius + 4) {
+      return '🏴‍☠️ 海盗宝藏岛 · 击败 👑黑胡子海盗王 (420 HP) & 按 E 开启黄金宝箱！';
+    }
+    return null;
   }
 
   public isKnifeEquipped(): boolean {
@@ -1394,11 +1426,12 @@ export class Scene3DRenderer {
     return { ...this.skillCooldowns };
   }
 
-  /** v17.0 Cast one of the 4 Active Combat & Exploration Skills (Q/C/X/Z)! */
+  /** v17.0–v18.0 Cast one of the 4 Active Combat & Exploration Skills (Q/C/X/Z)! */
   public castSkill(id: SkillId): boolean {
     if (this.skillCooldowns[id] > 0.05) return false;
     const def = getSkillDef(id);
-    this.skillCooldowns[id] = def.cooldownSec;
+    this.skillCooldowns[id] = Number((def.cooldownSec * this.engine.getSkillCooldownMultiplier()).toFixed(2));
+    const skillPow = this.engine.getSkillPowerMultiplier();
     this.engine.audio.unlock();
 
     const fwd = new THREE.Vector3();
@@ -1448,7 +1481,7 @@ export class Scene3DRenderer {
       }
       const knifeBase = getKnifeModelDef(this.engine.getEquippedKnife()).damage;
       const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.15;
-      const dmg = Math.round((85 + knifeBase * 0.85) * hollowBonus);
+      const dmg = Math.round((85 + knifeBase * 0.85) * hollowBonus * skillPow);
       const radius = 6.8;
       let hits = 0;
       let totalCoins = 0;
@@ -1500,8 +1533,9 @@ export class Scene3DRenderer {
       this.engine.audio.playSkillHeal();
       this.skillVfx.spawnHealNova(this.playerPos);
       const maxHp = this.engine.getMaxPlayerHp();
-      const healed = Math.min(65, maxHp - this.playerHp);
-      this.playerHp = Math.min(maxHp, this.playerHp + 65);
+      const healAmt = Math.round(65 * skillPow);
+      const healed = Math.min(healAmt, maxHp - this.playerHp);
+      this.playerHp = Math.min(maxHp, this.playerHp + healAmt);
       this.engine.grantEmoteBonus(2);
       this.damagePopups3D.push({
         pos: new THREE.Vector3(this.playerPos.x, this.playerPos.y + 2.1, this.playerPos.z),
@@ -1522,7 +1556,7 @@ export class Scene3DRenderer {
     if (id === 'thunder_storm') {
       this.engine.audio.playSkillThunder();
       const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.2;
-      const dmg = Math.round(180 * hollowBonus);
+      const dmg = Math.round(180 * hollowBonus * skillPow);
 
       // Find up to 3 nearest live enemies within 26m
       const candidates: Array<{ mesh: THREE.Object3D; pos: THREE.Vector3; dist: number }> = [];

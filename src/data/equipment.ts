@@ -215,6 +215,17 @@ export const EQUIPMENT_CATALOG: EquipmentDef[] = [
     upgradeBaseCost: 135,
     maxLevel: 3,
   },
+  {
+    id: 'skill_mastery',
+    kind: 'passive',
+    name: '奥义技能秘典',
+    icon: '📜',
+    tag: '全技能冷却 -15%/级 · 威力 +25%/级',
+    description: '解锁高阶奥义掌控！大幅缩短瞬步/旋风斩/治愈/雷霆冷却，并强化全部技能伤害与治疗。',
+    unlockCost: 160,
+    upgradeBaseCost: 185,
+    maxLevel: 3,
+  },
 ];
 
 export const FIREARM_IDS: FirearmId[] = ['sniper', 'rifle', 'pistol', 'shotgun', 'smg'];
@@ -265,6 +276,7 @@ export function isGearPassiveId(id: string): id is GearPassiveId {
     id === 'golden_bait' ||
     id === 'sonar_radar' ||
     id === 'boat_engine' ||
-    id === 'armor_vest'
+    id === 'armor_vest' ||
+    id === 'skill_mastery'
   );
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getKnifeSkinDef } from '../data/knives.ts';
 import type { FirearmId, HotbarItemId, KnifeModelId, KnifeSkinId } from '../types.ts';
 import { instantiateNormalizedGLB } from './glbLoader.ts';
 import { KnifeViewmodelRig } from './knifeViewmodel.ts';
@@ -268,8 +269,41 @@ export class FpvViewmodelRig {
     this.muzzleFlash.scale.setScalar(scale);
   }
 
-  public setKnifeAppearance(modelId: KnifeModelId, skinId: KnifeSkinId): void {
+  public setKnifeAppearance(modelId: KnifeModelId, skinId: KnifeSkinId, syncGuns = false): void {
     this.knifeRig.setKnife(modelId, skinId);
+    this.applyGunSkin(syncGuns && skinId !== 'steel' ? skinId : null);
+  }
+
+  private applyGunSkin(skinId: KnifeSkinId | null): void {
+    const gunSlots: HotbarItemId[] = ['sniper', 'rifle', 'pistol', 'shotgun', 'smg'];
+    const skin = skinId ? getKnifeSkinDef(skinId) : null;
+    for (const slot of gunSlots) {
+      const grp = this.itemGroups.get(slot);
+      if (!grp) continue;
+      grp.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+        if (!mat || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+        if (!mat.userData.__origColor) {
+          mat.userData.__origColor = mat.color.clone();
+          mat.userData.__origEmissive = mat.emissive.clone();
+          mat.userData.__origEmissiveInt = mat.emissiveIntensity;
+        }
+        if (skin) {
+          mat.color.set(skin.colors[1]).lerp(new THREE.Color(skin.colors[0]), 0.35);
+          mat.emissive.set(skin.emissive);
+          mat.emissiveIntensity = Math.min(0.32, skin.emissiveIntensity + 0.08);
+          mat.metalness = Math.max(0.65, skin.metalness * 0.85);
+          mat.roughness = Math.min(0.38, skin.roughness + 0.08);
+        } else {
+          mat.color.copy(mat.userData.__origColor as THREE.Color);
+          mat.emissive.copy(mat.userData.__origEmissive as THREE.Color);
+          mat.emissiveIntensity = mat.userData.__origEmissiveInt as number;
+        }
+        mat.needsUpdate = true;
+      });
+    }
   }
 
   public triggerKnifeSlash(heavy = false): void {

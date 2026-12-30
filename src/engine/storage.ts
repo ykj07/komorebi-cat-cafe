@@ -69,6 +69,9 @@ export function createInitialSaveState(): GameSaveState {
     ownedKnifeSkins: ['steel'],
     equippedKnife: 'tactical',
     equippedKnifeSkin: 'steel',
+    playerLevel: 1,
+    playerXp: 0,
+    syncGunSkin: true,
     specialBuffId: null,
     specialBuffRemaining: 0,
     stats: {
@@ -241,6 +244,15 @@ export function sanitizeSaveState(raw: unknown): GameSaveState | null {
       typeof data.equippedKnifeSkin === 'string'
         ? (data.equippedKnifeSkin as GameSaveState['equippedKnifeSkin'])
         : base.equippedKnifeSkin,
+    playerLevel:
+      typeof data.playerLevel === 'number' && data.playerLevel >= 1
+        ? Math.floor(data.playerLevel)
+        : 1,
+    playerXp:
+      typeof data.playerXp === 'number' && data.playerXp >= 0
+        ? Math.floor(data.playerXp)
+        : 0,
+    syncGunSkin: typeof data.syncGunSkin === 'boolean' ? data.syncGunSkin : true,
     specialBuffId:
       typeof data.specialBuffId === 'string'
         ? (data.specialBuffId as GameSaveState['specialBuffId'])

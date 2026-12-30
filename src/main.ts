@@ -43,6 +43,10 @@ function bootstrap(): void {
   const playerHpPill = document.getElementById('player-hp-pill');
   const playerHpVal = document.getElementById('player-hp-val');
   const playerHpFill = document.getElementById('player-hp-fill');
+  const playerLvVal = document.getElementById('player-lv-val');
+  const playerXpVal = document.getElementById('player-xp-val');
+  const playerXpFill = document.getElementById('player-xp-fill');
+  const navCompassBanner = document.getElementById('nav-compass-banner');
   const nearbyBtn = document.getElementById('btn-nearby-action') as HTMLButtonElement | null;
   const nearbyLabel = document.getElementById('nearby-action-label');
   const hintBar = document.getElementById('stage-hint-bar');
@@ -429,6 +433,21 @@ function bootstrap(): void {
         playerHpVal.textContent = `${hpState.hp}/${hpState.maxHp}`;
         playerHpFill.style.width = `${pct}%`;
         playerHpPill.classList.toggle('is-low', pct <= 35);
+      }
+      if (playerLvVal && playerXpVal && playerXpFill) {
+        const lv = Math.max(1, engine.state.playerLevel ?? 1);
+        const xp = Math.max(0, engine.state.playerXp ?? 0);
+        const need = engine.getXpForNextLevel(lv);
+        playerLvVal.textContent = `⭐ Lv.${lv}`;
+        playerXpVal.textContent = `${xp}/${need}`;
+        playerXpFill.style.width = `${Math.min(100, Math.round((xp / Math.max(1, need)) * 100))}%`;
+      }
+      if (navCompassBanner) {
+        const navText = scene3d.getNavigationHint();
+        navCompassBanner.hidden = !navText;
+        if (navText && navCompassBanner.textContent !== navText) {
+          navCompassBanner.textContent = navText;
+        }
       }
       if (skillDock) {
         const cds = scene3d.getSkillCooldowns();

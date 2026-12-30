@@ -279,6 +279,9 @@ export class UIController {
           this.engine.buyOrEquipKnifeSkin(id);
           this.renderActivePanel(true);
         }
+      } else if (action === 'toggle-gun-skin') {
+        this.engine.toggleSyncGunSkin();
+        this.renderActivePanel(true);
       } else if (action === 'craft-special') {
         const id = actionEl.dataset.id as SpecialBrewId | undefined;
         if (id) {
@@ -650,7 +653,12 @@ export class UIController {
         <div class="shop-grid">${knifeModelCards}</div>
       </section>
       <section class="panel-section">
-        <div class="section-head"><h3>🎨 炫彩刀皮涂装</h3><span class="meta-pill">通用全部刀型</span></div>
+        <div class="section-head">
+          <h3>🎨 炫彩刀皮 / 枪皮涂装</h3>
+          <button type="button" class="secondary-btn compact-pill-btn" data-action="toggle-gun-skin">
+            🔫 同步枪皮：${this.engine.state.syncGunSkin ? '已开启 ✓' : '已关闭'}
+          </button>
+        </div>
         <div class="knife-skin-grid">${knifeSkinCards}</div>
       </section>
       <section class="panel-section">
