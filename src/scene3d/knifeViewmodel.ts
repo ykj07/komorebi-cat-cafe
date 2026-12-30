@@ -91,6 +91,26 @@ function createKnifeSkinTexture(skinId: KnifeSkinId): THREE.CanvasTexture {
       ctx.closePath();
       ctx.fill();
     }
+  } else if (def.pattern === 'sakura') {
+    // Sakura Neon Cyber: glowing cyan circuit lines + pink blossom petals
+    ctx.strokeStyle = 'rgba(56, 242, 255, 0.55)';
+    ctx.lineWidth = 2.4;
+    for (let y = 24; y < 256; y += 38) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(90, y);
+      ctx.lineTo(125, y + 18);
+      ctx.lineTo(256, y + 18);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255, 232, 246, 0.65)';
+    for (let i = 0; i < 16; i++) {
+      const px = (i * 61 + 19) % 256;
+      const py = (i * 83 + 11) % 256;
+      ctx.beginPath();
+      ctx.ellipse(px, py, 9, 5, i * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -118,6 +138,8 @@ export class KnifeViewmodelRig {
   private currentModel: KnifeModelId = 'tactical';
   private currentSkin: KnifeSkinId = 'steel';
   private slashTimer = 0;
+  private slashDuration = 0.34;
+  private isHeavySlash = false;
   private slashDir = 1;
   private inspectTimer = 0;
 
@@ -167,7 +189,9 @@ export class KnifeViewmodelRig {
     this.buildTacticalKnife();
     this.buildKarambit();
     this.buildButterflyKnife();
+    this.buildKunai();
     this.buildKatana();
+    this.buildGreatsword();
 
     this.setKnife('tactical', 'steel');
   }
@@ -344,6 +368,79 @@ export class KnifeViewmodelRig {
     this.registerModel('katana', g);
   }
 
+  /** 5. Shinobi Kunai (diamond-faceted throwing dagger + tail finger ring) */
+  private buildKunai(): void {
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.006, 10, 20), this.guardMat);
+    ring.position.set(0, -0.145, 0);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.12, 8), this.gripMat);
+    grip.position.set(0, -0.065, 0);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.016, 0.018, 8), this.guardMat);
+    collar.position.set(0, 0, 0);
+
+    // Sculpted 4-sided diamond kunai spearhead
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.21, 4), this.bladeMat);
+    tip.scale.set(1.0, 1.0, 0.38);
+    tip.position.set(0, 0.145, 0);
+    const baseCone = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.055, 4), this.bladeMat);
+    baseCone.scale.set(1.0, 1.0, 0.38);
+    baseCone.rotation.z = Math.PI;
+    baseCone.position.set(0, 0.015, 0);
+
+    g.add(ring, grip, collar, tip, baseCone);
+    g.rotation.set(0.22, -0.28, 0.16);
+    this.registerModel('kunai', g);
+  }
+
+  /** 6. Runic Flame Greatsword (broad claymore blade + winged golden crossguard + glowing rune spine) */
+  private buildGreatsword(): void {
+    const g = new THREE.Group();
+    const pommel = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.026, 0),
+      new THREE.MeshStandardMaterial({ color: '#f2be42', metalness: 0.92, roughness: 0.2 }),
+    );
+    pommel.position.set(0, -0.18, 0);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.18, 10), this.gripMat);
+    grip.position.set(0, -0.085, 0);
+
+    const goldGuardMat = new THREE.MeshStandardMaterial({
+      color: '#f0b83a',
+      emissive: '#9c5a0a',
+      emissiveIntensity: 0.25,
+      metalness: 0.92,
+      roughness: 0.2,
+    });
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.026, 0.19), goldGuardMat);
+    guard.position.set(0, 0.005, 0);
+
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.042, 0);
+    shape.lineTo(0.042, 0);
+    shape.lineTo(0.036, 0.42);
+    shape.lineTo(0, 0.52);
+    shape.lineTo(-0.036, 0.42);
+    shape.closePath();
+    const bladeGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.011,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.004,
+      bevelSegments: 2,
+    });
+    bladeGeo.translate(0, 0.014, -0.0055);
+    const blade = new THREE.Mesh(bladeGeo, this.bladeMat);
+    blade.rotation.y = Math.PI / 2;
+
+    const runeSpine = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.36, 0.012), this.edgeMat);
+    runeSpine.position.set(0, 0.22, 0);
+
+    g.add(pommel, grip, guard, blade, runeSpine);
+    g.scale.setScalar(0.84);
+    g.position.set(0.03, -0.04, -0.1);
+    g.rotation.set(-0.52, -0.3, 0.2);
+    this.registerModel('greatsword', g);
+  }
+
   public setKnife(modelId: KnifeModelId, skinId: KnifeSkinId): void {
     if (this.currentModel !== modelId) {
       this.currentModel = modelId;
@@ -372,10 +469,14 @@ export class KnifeViewmodelRig {
     this.slashArcMat.color.set(skin.colors[0]);
   }
 
-  public triggerSlash(): void {
-    this.slashTimer = 0.34;
+  public triggerSlash(heavy = false): void {
+    this.isHeavySlash = heavy;
+    this.slashDuration = heavy ? 0.44 : 0.34;
+    this.slashTimer = this.slashDuration;
     this.slashDir = -this.slashDir;
     this.inspectTimer = 0;
+    const skin = getKnifeSkinDef(this.currentSkin);
+    this.slashArcMat.color.set(heavy ? '#ffcf4d' : skin.colors[0]);
   }
 
   public triggerInspect(): void {
@@ -394,20 +495,21 @@ export class KnifeViewmodelRig {
 
     if (this.slashTimer > 0) {
       this.slashTimer = Math.max(0, this.slashTimer - dt);
-      const p = 1 - this.slashTimer / 0.34; // 0 -> 1
+      const p = 1 - this.slashTimer / this.slashDuration; // 0 -> 1
       const swing = Math.sin(p * Math.PI);
-      this.pivot.position.set(-swing * 0.28 * this.slashDir, swing * 0.08, -swing * 0.18);
+      const amp = this.isHeavySlash ? 1.45 : 1.0;
+      this.pivot.position.set(-swing * 0.28 * amp * this.slashDir, swing * 0.1 * amp, -swing * 0.22 * amp);
       this.pivot.rotation.set(
-        -swing * 1.15,
+        -swing * 1.25 * amp,
         swing * 0.95 * this.slashDir,
-        -swing * 1.35 * this.slashDir,
+        -swing * 1.4 * this.slashDir,
       );
 
-      // Glowing crescent slash trail
-      this.slashArc.visible = p > 0.1 && p < 0.78;
-      this.slashArcMat.opacity = Math.sin(((p - 0.1) / 0.68) * Math.PI) * 0.82;
-      this.slashArc.rotation.z = (p * 2.2 - 1.1) * this.slashDir;
-      this.slashArc.scale.setScalar(0.85 + p * 0.55);
+      // Glowing crescent slash trail (huge golden shockwave on Heavy Slash!)
+      this.slashArc.visible = p > 0.08 && p < 0.82;
+      this.slashArcMat.opacity = Math.sin(((p - 0.08) / 0.74) * Math.PI) * (this.isHeavySlash ? 0.95 : 0.82);
+      this.slashArc.rotation.z = (p * 2.4 - 1.2) * this.slashDir;
+      this.slashArc.scale.setScalar((this.isHeavySlash ? 1.35 : 0.85) + p * 0.65);
       return;
     }
 
@@ -418,8 +520,8 @@ export class KnifeViewmodelRig {
       const p = 1 - this.inspectTimer / 1.35;
       const ease = Math.sin(p * Math.PI);
 
-      if (this.currentModel === 'karambit') {
-        // CS:GO Karambit smooth 360° finger-ring spin!
+      if (this.currentModel === 'karambit' || this.currentModel === 'kunai') {
+        // CS:GO Karambit / Shinobi Kunai smooth 720° finger-ring spin!
         this.pivot.position.set(-0.08 * ease, 0.06 * ease, -0.05 * ease);
         this.pivot.rotation.set(p * Math.PI * 4, ease * 0.45, ease * 0.25);
       } else if (this.currentModel === 'butterfly') {
@@ -432,7 +534,7 @@ export class KnifeViewmodelRig {
           this.butterflyRightHandle.rotation.x = -flap * 1.85;
         }
       } else {
-        // Tactical / Katana stylish blade-gleam tilt inspection
+        // Tactical / Katana / Greatsword stylish blade-gleam tilt inspection
         this.pivot.position.set(-0.1 * ease, 0.05 * ease, -0.06 * ease);
         this.pivot.rotation.set(ease * 0.35, -ease * 1.15, ease * 0.65);
       }

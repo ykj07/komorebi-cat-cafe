@@ -272,8 +272,8 @@ export class FpvViewmodelRig {
     this.knifeRig.setKnife(modelId, skinId);
   }
 
-  public triggerKnifeSlash(): void {
-    this.knifeRig.triggerSlash();
+  public triggerKnifeSlash(heavy = false): void {
+    this.knifeRig.triggerSlash(heavy);
   }
 
   public triggerKnifeInspect(): void {

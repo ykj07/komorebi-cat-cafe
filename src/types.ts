@@ -16,7 +16,13 @@ export type GearPassiveId =
 
 export type EquipmentId = FirearmId | GearPassiveId;
 
-export type KnifeModelId = 'tactical' | 'karambit' | 'butterfly' | 'katana';
+export type KnifeModelId =
+  | 'tactical'
+  | 'karambit'
+  | 'butterfly'
+  | 'katana'
+  | 'kunai'
+  | 'greatsword';
 
 export type KnifeSkinId =
   | 'steel'
@@ -24,7 +30,9 @@ export type KnifeSkinId =
   | 'ruby'
   | 'crimson_web'
   | 'dragon_gold'
-  | 'frost_amethyst';
+  | 'frost_amethyst'
+  | 'emerald'
+  | 'sakura_neon';
 
 export type HotbarItemId = 'hand' | 'rod' | FirearmId | 'knife';
 

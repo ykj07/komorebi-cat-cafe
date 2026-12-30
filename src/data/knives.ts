@@ -26,7 +26,7 @@ export interface KnifeSkinDef {
   emissiveIntensity: number;
   metalness: number;
   roughness: number;
-  pattern: 'brushed' | 'fade' | 'nebula' | 'web' | 'dragon' | 'crystal';
+  pattern: 'brushed' | 'fade' | 'nebula' | 'web' | 'dragon' | 'crystal' | 'sakura';
 }
 
 export const KNIFE_MODELS: KnifeModelDef[] = [
@@ -70,6 +70,19 @@ export const KNIFE_MODELS: KnifeModelDef[] = [
     inspectLabel: '花式双柄甩刀',
   },
   {
+    id: 'kunai',
+    name: '忍具苦无 · 瞬影',
+    icon: '🌀',
+    tag: '极限攻速 0.28s · 移速 +25%',
+    description: '轻盈锋利的忍者苦无！按 F 高速尾环旋转，持刀疾驰移速提升 25%，连斩如风。',
+    cost: 260,
+    damage: 74,
+    reach: 4.3,
+    cooldown: 0.28,
+    speedBonus: 0.25,
+    inspectLabel: '忍环疾风旋转',
+  },
+  {
     id: 'katana',
     name: '星陨太刀 · 居合',
     icon: '⚔️',
@@ -81,6 +94,19 @@ export const KNIFE_MODELS: KnifeModelDef[] = [
     cooldown: 0.48,
     speedBonus: 0.18,
     inspectLabel: '居合拂刃',
+  },
+  {
+    id: 'greatsword',
+    name: '烈焰大剑 · 裁决',
+    icon: '🔥',
+    tag: '145 巨额斩伤 · 5.8m 巨范围',
+    description: '传奇符文重剑！右键重斩可瞬间爆发 260+ 毁灭伤害，专克外海「黑胡子海盗王」Boss！',
+    cost: 460,
+    damage: 145,
+    reach: 5.8,
+    cooldown: 0.58,
+    speedBonus: 0.14,
+    inspectLabel: '重剑横举裁决',
   },
 ];
 
@@ -125,6 +151,19 @@ export const KNIFE_SKINS: KnifeSkinDef[] = [
     pattern: 'nebula',
   },
   {
+    id: 'emerald',
+    name: '多普勒 · 绿宝石',
+    rarity: '臻藏',
+    cost: 200,
+    swatchCss: 'linear-gradient(135deg, #52ffb8, #12b872, #054229)',
+    colors: ['#5cffbe', '#12bd76', '#063d26'],
+    emissive: '#10e88a',
+    emissiveIntensity: 0.3,
+    metalness: 0.92,
+    roughness: 0.14,
+    pattern: 'nebula',
+  },
+  {
     id: 'crimson_web',
     name: '深红之网',
     rarity: '史诗',
@@ -162,6 +201,19 @@ export const KNIFE_SKINS: KnifeSkinDef[] = [
     metalness: 0.88,
     roughness: 0.14,
     pattern: 'crystal',
+  },
+  {
+    id: 'sakura_neon',
+    name: '樱花霓虹 Cyber',
+    rarity: '臻藏',
+    cost: 260,
+    swatchCss: 'linear-gradient(135deg, #ff99cc, #ff4da6, #38f2ff)',
+    colors: ['#ffaad4', '#ff47a3', '#38f2ff'],
+    emissive: '#ff5eb8',
+    emissiveIntensity: 0.32,
+    metalness: 0.86,
+    roughness: 0.15,
+    pattern: 'sakura',
   },
 ];
 

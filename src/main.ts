@@ -59,6 +59,7 @@ function bootstrap(): void {
   const shopOpenBtn = document.getElementById('btn-shop-open') as HTMLButtonElement | null;
   const scopeToggleBtn = document.getElementById('btn-scope-toggle') as HTMLButtonElement | null;
   const fireWeaponBtn = document.getElementById('btn-fire-weapon') as HTMLButtonElement | null;
+  const heavySlashBtn = document.getElementById('btn-heavy-slash') as HTMLButtonElement | null;
   const scopeOverlay = document.getElementById('sniper-scope-overlay');
   const scopeRangeLabel = document.getElementById('scope-range-label');
   const hitmarkerFlash = document.getElementById('hitmarker-flash');
@@ -120,6 +121,9 @@ function bootstrap(): void {
     }
     if (fireWeaponBtn) {
       fireWeaponBtn.textContent = isKnife ? '🗡️ 斩击' : '💥 开火';
+    }
+    if (heavySlashBtn) {
+      heavySlashBtn.hidden = !isKnife;
     }
   };
 
@@ -303,6 +307,12 @@ function bootstrap(): void {
       fireWeaponBtn.addEventListener('pointerup', stopAutoFire);
       fireWeaponBtn.addEventListener('pointerleave', stopAutoFire);
       fireWeaponBtn.addEventListener('pointercancel', stopAutoFire);
+    }
+    if (heavySlashBtn) {
+      heavySlashBtn.addEventListener('click', () => {
+        heavySlashBtn.blur();
+        r3d.slashKnife(true);
+      });
     }
     (window as unknown as Record<string, unknown>).__komorebi = { engine, scene3d: r3d };
   } catch {

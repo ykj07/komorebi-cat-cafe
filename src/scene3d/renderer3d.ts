@@ -204,6 +204,7 @@ export class Scene3DRenderer {
   private playerHp = 100;
   private playerRegenDelay = 0;
   private playerHurtFlash = 0;
+  private pirateChestCooldown = 0;
   private fishingBobber: THREE.Group;
   private fishingVisual: FishingVisualState = { active: false, biting: false, zone: 'freshwater' };
   private minimapCanvas: HTMLCanvasElement | null = null;
@@ -1002,14 +1003,14 @@ export class Scene3DRenderer {
     return true;
   }
 
-  /** v15.0 Melee Knife Slash against enemies, shooting targets & wildlife within blade reach! */
-  public slashKnife(): boolean {
+  /** v15.0–v16.0 Melee Knife Slash (left-click fast slash / right-click 1.8× Heavy Cleave!) */
+  public slashKnife(heavy = false): boolean {
     if (this.activeHotbarItem !== 'knife' || this.fireCooldown > 0) return false;
     const knifeDef = getKnifeModelDef(this.engine.getEquippedKnife());
     this.engine.audio.unlock();
     this.engine.audio.playKnifeSlash();
-    this.fpvWeapons.triggerKnifeSlash();
-    this.fireCooldown = knifeDef.cooldown;
+    this.fpvWeapons.triggerKnifeSlash(heavy);
+    this.fireCooldown = knifeDef.cooldown * (heavy ? 1.38 : 1.0);
 
     const fwd = new THREE.Vector3();
     if (this.isFirstPerson) {
@@ -1021,10 +1022,20 @@ export class Scene3DRenderer {
     if (fwd.lengthSq() < 0.001) fwd.set(0, 0, 1);
     fwd.normalize();
 
-    const isCrit = Math.random() < 0.35;
+    const isCrit = heavy || Math.random() < 0.35;
     const hollowBonus = 1 + this.engine.getEquipmentLevel('hollow_ammo') * 0.15;
-    const dmg = Math.round(knifeDef.damage * hollowBonus * (isCrit ? 1.5 : 1.0));
-    const reach = knifeDef.reach;
+    const mult = heavy ? 1.8 : isCrit ? 1.5 : 1.0;
+    const dmg = Math.round(knifeDef.damage * hollowBonus * mult);
+    const reach = knifeDef.reach + (heavy ? 1.0 : 0);
+
+    if (heavy) {
+      const wavePos = new THREE.Vector3(
+        this.playerPos.x + fwd.x * 1.8,
+        this.playerPos.y + 1.15,
+        this.playerPos.z + fwd.z * 1.8,
+      );
+      this.spawn3DBurst(wavePos, 0xffd24a, 14);
+    }
 
     let anyHit = false;
     let totalCoins = 0;
@@ -1600,9 +1611,12 @@ export class Scene3DRenderer {
       }
     });
 
-    // Right-click on canvas toggles 4× Sniper Scope when holding Sniper Rifle in FPV!
+    // Right-click on canvas toggles 4× Sniper Scope OR triggers Heavy Knife Slash!
     this.webglCanvas.addEventListener('contextmenu', (e) => {
-      if (this.activeHotbarItem === 'sniper' || this.isScoped) {
+      if (this.activeHotbarItem === 'knife') {
+        e.preventDefault();
+        this.slashKnife(true);
+      } else if (this.activeHotbarItem === 'sniper' || this.isScoped) {
         e.preventDefault();
         this.toggleSniperScope();
       }
@@ -2004,6 +2018,9 @@ export class Scene3DRenderer {
       (dmg, attacker) => this.damagePlayer(dmg, attacker),
     );
     // Smooth out-of-combat player HP regeneration & hurt vignette decay
+    if (this.pirateChestCooldown > 0) {
+      this.pirateChestCooldown = Math.max(0, this.pirateChestCooldown - safeDt);
+    }
     if (this.playerHurtFlash > 0) {
       this.playerHurtFlash = Math.max(0, this.playerHurtFlash - safeDt * 1.4);
     }
@@ -2424,6 +2441,23 @@ export class Scene3DRenderer {
       } else if (nearVeh === 'car') {
         consider(1.3, '🚗 驾驶海岛越野车 (E / B)', () => {
           this.toggleVehicle();
+        });
+      }
+    }
+
+    // 7b. v16.0 Outer Pirate Island Golden Treasure Chest at (0, 127.5)!
+    if (this.activeVehicle === 'none') {
+      const dChest = Math.hypot(this.playerPos.x - 0, this.playerPos.z - 127.5);
+      if (dChest < 4.8) {
+        const chestLabel =
+          this.pirateChestCooldown > 0.5
+            ? `👑 黄金宝箱冷却中 (${Math.ceil(this.pirateChestCooldown)}s)`
+            : '👑 开启海盗黄金宝箱 (+120🪙 +6💛)';
+        consider(0.6, chestLabel, () => {
+          if (this.pirateChestCooldown > 0.5) return;
+          this.pirateChestCooldown = 90;
+          this.spawn3DBurst(new THREE.Vector3(0, 1.5, 127.5), 0xffd64d, 30);
+          this.engine.claimPirateTreasureChest();
         });
       }
     }
@@ -3339,12 +3373,12 @@ export class Scene3DRenderer {
 
     for (const en of this.enemies.getPositions()) {
       if (en.dead) continue;
-      ctx.fillStyle = en.kind === 'skeleton' ? '#ff2a55' : '#ff6b4a';
+      ctx.fillStyle = en.kind === 'boss' ? '#ffd23f' : en.kind === 'skeleton' ? '#ff2a55' : '#ff6b4a';
       ctx.beginPath();
-      ctx.arc(toX(en.x), toY(en.z), en.kind === 'skeleton' ? 4.4 : 3.4, 0, Math.PI * 2);
+      ctx.arc(toX(en.x), toY(en.z), en.kind === 'boss' ? 5.6 : en.kind === 'skeleton' ? 4.4 : 3.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#fff5f5';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = en.kind === 'boss' ? '#b81d24' : '#fff5f5';
+      ctx.lineWidth = en.kind === 'boss' ? 1.8 : 1.1;
       ctx.stroke();
     }
 

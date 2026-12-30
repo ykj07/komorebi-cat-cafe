@@ -971,6 +971,17 @@ export class GameEngine {
     this.notify();
   }
 
+  public claimPirateTreasureChest(): void {
+    this.audio.unlock();
+    this.audio.playCoin();
+    this.audio.playSparkle();
+    this.addCoins(120);
+    this.addHearts(6);
+    this.pushToast('👑', '开启海盗宝藏岛黄金宝箱！', '获得传奇秘宝 +120 🪙 +6 💛（90秒后重新刷新）');
+    this.saveNow();
+    this.notify();
+  }
+
   public getEquippedKnife(): KnifeModelId {
     return this.state.equippedKnife ?? 'tactical';
   }
