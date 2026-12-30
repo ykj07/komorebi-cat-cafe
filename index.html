@@ -102,6 +102,16 @@
             <button id="btn-sfx" type="button" class="icon-btn" title="切换音效与雨声">🔔</button>
             <button id="btn-bgm" type="button" class="icon-btn" title="切换治愈八音盒背景音">🎵</button>
             <button
+              id="btn-mp-open"
+              type="button"
+              class="shop-toggle-btn mp-toggle-btn"
+              title="打开联机模式与好友系统：创建/加入房间、添加好友、互赠心意与实时聊天"
+            >
+              <span>🌐</span>
+              <span>联机好友</span>
+              <span id="mp-online-badge" class="tab-badge mp-badge" hidden>0</span>
+            </button>
+            <button
               id="btn-shop-open"
               type="button"
               class="shop-toggle-btn"
@@ -126,6 +136,8 @@
         </header>
 
         <div id="nav-compass-banner" class="nav-compass-banner" hidden aria-live="polite"></div>
+
+        <div id="mp-mini-chat" class="mp-mini-chat" hidden aria-live="polite"></div>
 
         <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
@@ -503,6 +515,24 @@
         <button id="btn-claim-offline" type="button" class="primary-btn full-width">
           收下心意，继续营业
         </button>
+      </div>
+    </div>
+
+    <div id="mp-modal" class="modal-backdrop" hidden>
+      <div class="modal-card mp-modal-card" role="dialog" aria-modal="true" aria-labelledby="mp-modal-title">
+        <div class="mp-modal-header">
+          <h2 id="mp-modal-title">🌐 联机模式 & 好友中心</h2>
+          <button id="btn-mp-close" type="button" class="mp-close-btn" aria-label="关闭联机面板">✕</button>
+        </div>
+        <div class="mp-tabs">
+          <button type="button" class="mp-tab-btn is-active" data-mp-tab="room">🏠 联机房间</button>
+          <button type="button" class="mp-tab-btn" data-mp-tab="friends">
+            👥 我的好友
+            <span id="mp-friend-req-badge" class="tab-badge" hidden>0</span>
+          </button>
+          <button type="button" class="mp-tab-btn" data-mp-tab="chat">💬 房间聊天</button>
+        </div>
+        <div id="mp-modal-body" class="mp-modal-body"></div>
       </div>
     </div>
 

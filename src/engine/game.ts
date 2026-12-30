@@ -1044,6 +1044,17 @@ export class GameEngine {
     this.notify();
   }
 
+  public grantSocialReward(coins: number, hearts: number, title: string, detail: string): void {
+    this.audio.unlock();
+    this.audio.playCoin();
+    this.audio.playSparkle();
+    if (coins > 0) this.addCoins(coins);
+    if (hearts > 0) this.addHearts(hearts);
+    this.pushToast('🎁', title, detail);
+    this.saveNow();
+    this.notify();
+  }
+
   public getEquippedKnife(): KnifeModelId {
     return this.state.equippedKnife ?? 'tactical';
   }

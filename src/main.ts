@@ -7,6 +7,8 @@ import { Scene3DRenderer, type NearbyPrompt } from './scene3d/renderer3d.ts';
 import type { HotbarItemId, WaterZone } from './types.ts';
 import { FishingController } from './ui/fishingGame.ts';
 import { VirtualJoystick } from './ui/joystick.ts';
+import { MultiplayerManager } from './multiplayer/multiplayerManager.ts';
+import { MultiplayerUI } from './ui/multiplayerUI.ts';
 import { UIController } from './ui/ui.ts';
 
 interface GameRenderer {
@@ -499,6 +501,10 @@ function bootstrap(): void {
     }
 
     engine.update(dt);
+    if (scene3d) {
+      mp.update(dt, scene3d.getLocalPlayerSnapshot());
+      scene3d.syncRemotePlayers(mp.remotePlayers, dt);
+    }
     renderer.render(dt);
 
     uiAccum += dt;
@@ -509,6 +515,30 @@ function bootstrap(): void {
 
     requestAnimationFrame(frame);
   };
+
+  let mpUi: MultiplayerUI | null = null;
+  const mp = new MultiplayerManager({
+    onToast: (msg) => engine.pushToast('🌐', '联机与好友', msg),
+    onGiftReceived: (fromName, coins, hearts) => {
+      engine.grantSocialReward(coins, hearts, `收到 ${fromName} 的好友赠礼！`, `获得 +${coins} 🪙 +${hearts} 💖`);
+    },
+    onRemoteSkill: (_pid, skillId, x, y, z) => {
+      scene3d?.spawnRemoteSkillVfx(skillId, x, y, z);
+    },
+    onChange: () => mpUi?.render(),
+  });
+  mpUi = new MultiplayerUI(mp, {
+    onTeleportTo: (playerId) => {
+      if (scene3d?.teleportToRemotePlayer(playerId)) {
+        engine.pushToast('📍', '好友传送', '已瞬移到队友身边！');
+      }
+    },
+    onDailyGiftClaimed: (coins, hearts) => {
+      engine.grantSocialReward(coins, hearts, '好友每日赠礼回赠！', `获得 +${coins} 🪙 +${hearts} 💖`);
+    },
+    onToast: (msg) => engine.pushToast('🌐', '联机与好友', msg),
+  });
+  mp.checkAutoJoinFromUrl();
 
   requestAnimationFrame(frame);
 }

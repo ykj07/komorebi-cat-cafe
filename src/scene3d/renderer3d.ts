@@ -26,7 +26,9 @@ import { createEnemySystem, type EnemySystem } from './enemySystem.ts';
 import { ValleyForagingSystem } from './foragingSystem.ts';
 import { FpvViewmodelRig } from './fpvWeapons.ts';
 import { SkillVfxSystem } from './skillVfx.ts';
+import { RemotePlayers3DSystem } from './remotePlayers.ts';
 import { createVehicleSystem, type VehicleKind, type VehicleSystem } from './vehicleSystem.ts';
+import type { LocalPlayerSnapshot, RemotePlayerState } from '../multiplayer/multiplayerManager.ts';
 import {
   buildAccessoryMesh,
   buildCafeCabin,
@@ -207,6 +209,7 @@ export class Scene3DRenderer {
   private vehicles: VehicleSystem;
   private enemies: EnemySystem;
   private skillVfx: SkillVfxSystem;
+  private remotePlayers3D: RemotePlayers3DSystem;
   private shootingRange: ShootingRangeSystem;
   private fpvWeapons: FpvViewmodelRig;
   private activeVehicle: VehicleKind = 'none';
@@ -557,6 +560,8 @@ export class Scene3DRenderer {
     this.scene.add(this.enemies.group);
     this.skillVfx = new SkillVfxSystem();
     this.scene.add(this.skillVfx.group);
+    this.remotePlayers3D = new RemotePlayers3DSystem();
+    this.scene.add(this.remotePlayers3D.root);
     this.playerHp = this.engine.getMaxPlayerHp();
     this.engine.onPlayerLevelUp = (newLv: number) => {
       this.playerHp = this.engine.getMaxPlayerHp();
@@ -3993,5 +3998,46 @@ export class Scene3DRenderer {
     ctx.lineTo(x, y + radius);
     ctx.quadraticCurveTo(x, y, x + radius, y);
     ctx.closePath();
+  }
+
+  public getLocalPlayerSnapshot(): LocalPlayerSnapshot {
+    return {
+      x: this.playerPos.x,
+      y: this.playerPos.y,
+      z: this.playerPos.z,
+      yaw: this.isFirstPerson ? this.fpvYaw : this.playerYaw,
+      speed: Math.hypot(this.playerVelX, this.playerVelZ),
+      jumpY: this.playerJumpY,
+      level: this.engine.state.playerLevel ?? 1,
+      hotbar: this.activeHotbarItem,
+      knife: this.engine.getEquippedKnife(),
+      knifeSkin: this.engine.getEquippedKnifeSkin(),
+      emote: this.playerEmoteTimer > 0 ? this.playerEmote : null,
+    };
+  }
+
+  public syncRemotePlayers(remoteMap: Map<string, RemotePlayerState>, dt: number): void {
+    this.remotePlayers3D.sync(remoteMap, dt, this.elapsed);
+  }
+
+  public teleportToRemotePlayer(playerId: string): boolean {
+    const pos = this.remotePlayers3D.getRemotePosition(playerId);
+    if (!pos) return false;
+    this.playerPos.set(pos.x + 1.6, getGroundHeight(pos.x + 1.6, pos.z + 1.4), pos.z + 1.4);
+    this.playerVelX = 0;
+    this.playerVelZ = 0;
+    this.walkDestination = null;
+    this.spawn3DBurst(new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.2, this.playerPos.z), 0x64f5ff, 22);
+    return true;
+  }
+
+  public spawnRemoteSkillVfx(skillId: SkillId, x: number, y: number, z: number): void {
+    const p = new THREE.Vector3(x, y, z);
+    if (skillId === 'whirlwind') this.skillVfx.spawnWhirlwind(p);
+    else if (skillId === 'heal_nova') this.skillVfx.spawnHealNova(p);
+    else if (skillId === 'thunder_storm') this.skillVfx.spawnLightningBolt(p);
+    else if (skillId === 'meteor') this.skillVfx.spawnMeteorImpact(p);
+    else if (skillId === 'blade_domain') this.skillVfx.spawnBladeDomain(p);
+    else this.skillVfx.spawnActionRing(p, '#7cf7ff', 1.4);
   }
 }
