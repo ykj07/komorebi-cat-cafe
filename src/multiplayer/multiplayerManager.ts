@@ -1,9 +1,13 @@
-import Peer, { type DataConnection } from 'peerjs';
+import mqtt, { type MqttClient } from 'mqtt';
 import type { ActionEmoteId, SkillId } from '../data/skills.ts';
 import type { HotbarItemId, KnifeModelId, KnifeSkinId } from '../types.ts';
 
 const SOCIAL_STORAGE_KEY = 'komorebi_social_v1';
-const ROOM_PEER_PREFIX = 'komorebi-cat-cafe-room-v23-';
+const ROOM_TOPIC_PREFIX = 'komorebi/catcafe/v24/room/';
+const WSS_BROKERS = [
+  { name: 'EMQX 极速节点', url: 'wss://broker.emqx.io:8084/mqtt' },
+  { name: 'HiveMQ 备用节点', url: 'wss://broker.hivemq.com:8884/mqtt' },
+];
 
 export const AVATAR_COLORS = [
   '#e87a4a',
@@ -88,10 +92,9 @@ export interface LocalPlayerSnapshot {
 }
 
 type NetPacket =
-  | { type: 'hello'; player: RemotePlayerState }
+  | { type: 'hello'; player: RemotePlayerState; reply?: boolean }
   | { type: 'state'; player: RemotePlayerState }
-  | { type: 'roster'; players: RemotePlayerState[] }
-  | { type: 'leave'; playerId: string }
+  | { type: 'leave'; playerId: string; nickname?: string }
   | { type: 'chat'; msg: ChatMessage }
   | { type: 'skill'; playerId: string; skillId: SkillId; x: number; y: number; z: number }
   | { type: 'friend_req'; from: FriendRequest; targetId: string }
@@ -135,11 +138,16 @@ export class MultiplayerManager {
   public chatMessages: ChatMessage[] = [];
   public aiCompanionsEnabled = false;
 
-  private peer: Peer | null = null;
-  private hostConn: DataConnection | null = null;
-  private guestConns = new Map<string, { conn: DataConnection; playerId: string | null }>();
+  private client: MqttClient | null = null;
+  private localChannel: BroadcastChannel | null = null;
+  private roomTopic = '';
+  private brokerIndex = 0;
+  private connectTimeoutId: number | null = null;
+  private seenChatIds = new Set<string>();
+  private seenSocialIds = new Set<string>();
   private callbacks: MultiplayerCallbacks;
   private syncTimer = 0;
+  private pruneTimer = 0;
   private aiChatTimer = 14;
   private aiElapsed = 0;
   private lastLocalSnap: LocalPlayerSnapshot | null = null;
@@ -149,6 +157,16 @@ export class MultiplayerManager {
     const loaded = this.loadSocialData();
     this.profile = loaded.profile;
     this.friends = loaded.friends;
+
+    window.addEventListener('beforeunload', () => {
+      if (this.roomMode === 'hosting' || this.roomMode === 'joined') {
+        this.sendPacket({
+          type: 'leave',
+          playerId: this.profile.playerId,
+          nickname: this.profile.nickname,
+        });
+      }
+    });
   }
 
   private loadSocialData(): SavedSocialData {
@@ -225,160 +243,157 @@ export class MultiplayerManager {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('room')?.trim().toUpperCase();
     if (code && /^[A-Z0-9]{4,8}$/.test(code)) {
-      this.callbacks.onToast(`🌐 检测到好友邀请链接，正在加入房间 ${code}...`);
+      this.callbacks.onToast(`🌐 检测到好友邀请链接，正在直连房间 ${code}...`);
       this.joinRoom(code);
     }
   }
 
-  /** Create a new WebRTC P2P room as Host */
+  /** Create a new multiplayer room (WSS Cloud Relay + Instant Local BroadcastChannel) */
   public createRoom(customCode?: string): void {
-    this.leaveRoom(true);
     const code = (customCode?.trim().toUpperCase() || `MK${randomCode(4)}`).replace(/[^A-Z0-9]/g, '').slice(0, 8);
-    this.roomCode = code;
-    this.roomMode = 'connecting';
-    this.statusText = `正在建立联机房间 ${code}...`;
-    this.emitChange();
-
-    const peerId = `${ROOM_PEER_PREFIX}${code}`;
-    const peer = new Peer(peerId, {
-      debug: 0,
-      config: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-        ],
-      },
-    });
-    this.peer = peer;
-
-    peer.on('open', () => {
-      if (this.peer !== peer) return;
-      this.roomMode = 'hosting';
-      this.statusText = `已创建房间 ${code}（房主）· 等待好友加入`;
-      this.pushSystemChat(`🏠 已创建联机房间 ${code}！复制邀请链接或房号即可与好友同游海岛。`);
-      this.callbacks.onToast(`🌐 联机房间 ${code} 创建成功！`);
-      this.emitChange();
-    });
-
-    peer.on('connection', (conn) => {
-      if (this.peer !== peer) return;
-      if (this.guestConns.size >= 7) {
-        conn.close();
-        return;
-      }
-      this.guestConns.set(conn.peer, { conn, playerId: null });
-      conn.on('data', (raw) => {
-        this.handlePacketFromGuest(conn, raw as NetPacket);
-      });
-      conn.on('close', () => {
-        const entry = this.guestConns.get(conn.peer);
-        this.guestConns.delete(conn.peer);
-        if (entry?.playerId) {
-          const left = this.remotePlayers.get(entry.playerId);
-          this.remotePlayers.delete(entry.playerId);
-          this.broadcastFromHost({ type: 'leave', playerId: entry.playerId });
-          if (left) {
-            this.pushSystemChat(`👋 ${left.nickname} 离开了房间`);
-          }
-          this.emitChange();
-        }
-      });
-    });
-
-    peer.on('error', (err) => {
-      if (this.peer !== peer) return;
-      if (err.type === 'unavailable-id') {
-        this.callbacks.onToast(`房号 ${code} 已被占用，正在为你换一个新房号...`);
-        this.createRoom(`MK${randomCode(4)}`);
-        return;
-      }
-      this.statusText = `联机信令连接受限（${err.type}），可开启 AI 旅伴体验或稍后重试`;
-      this.roomMode = 'offline';
-      this.roomCode = '';
-      this.callbacks.onToast(`⚠️ 联机连接异常：${err.type}`);
-      this.emitChange();
-    });
+    this.connectToRoom(code, 'hosting');
   }
 
-  /** Join an existing room by 6-char room code */
+  /** Join an existing room by 4-8 char room code */
   public joinRoom(rawCode: string): void {
     const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!code || code.length < 4) {
       this.callbacks.onToast('请输入有效的联机房间号（4-8位字母数字）');
       return;
     }
+    this.connectToRoom(code, 'joined');
+  }
+
+  private connectToRoom(code: string, targetMode: 'hosting' | 'joined'): void {
     this.leaveRoom(true);
     this.roomCode = code;
-    this.roomMode = 'connecting';
-    this.statusText = `正在连接房间 ${code}...`;
+    this.roomTopic = `${ROOM_TOPIC_PREFIX}${code}`;
+    this.roomMode = targetMode;
+    this.brokerIndex = 0;
+    this.statusText = `房间 ${code} 已就绪 · 正在接入云端极速节点...`;
+
+    // Layer 1: Instant same-device multi-tab BroadcastChannel (< 10ms)
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel(`komorebi-room-${code}`);
+        bc.onmessage = (ev) => {
+          this.handleIncomingPacket(ev.data as NetPacket);
+        };
+        this.localChannel = bc;
+      } catch {
+        // Ignore if BroadcastChannel unavailable
+      }
+    }
+
+    this.pushSystemChat(
+      targetMode === 'hosting'
+        ? `🏠 房间 ${code} 已创建！正在接入云端节点，复制邀请链接发给好友即可直连。`
+        : `🚀 正在加入房间 ${code}...`,
+    );
+    this.sendPacket({ type: 'hello', player: this.buildLocalRemoteState() });
     this.emitChange();
 
-    const peer = new Peer({
-      debug: 0,
-      config: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-        ],
-      },
+    // Layer 2: Global + China-friendly WSS MQTT Relay with automatic broker failover
+    this.connectWssBroker(targetMode, 0);
+  }
+
+  private connectWssBroker(targetMode: 'hosting' | 'joined', idx: number): void {
+    this.cleanupMqttOnly();
+    const broker = WSS_BROKERS[idx];
+    if (!broker) {
+      this.statusText = `房间 ${this.roomCode}（本地同机通道 · 云端节点暂不可达）`;
+      this.emitChange();
+      return;
+    }
+
+    this.brokerIndex = idx;
+    this.statusText = `房间 ${this.roomCode} · 正在连接 ${broker.name}...`;
+    this.emitChange();
+
+    const clientId = `kc_${this.profile.playerId}_${Math.random().toString(36).slice(2, 7)}`;
+    const client = mqtt.connect(broker.url, {
+      clientId,
+      clean: true,
+      connectTimeout: 4500,
+      reconnectPeriod: 0,
+      keepalive: 25,
     });
-    this.peer = peer;
+    this.client = client;
 
-    peer.on('open', () => {
-      if (this.peer !== peer) return;
-      const conn = peer.connect(`${ROOM_PEER_PREFIX}${code}`, { reliable: true });
-      this.hostConn = conn;
+    this.connectTimeoutId = window.setTimeout(() => {
+      if (this.client === client && !client.connected) {
+        this.connectWssBroker(targetMode, idx + 1);
+      }
+    }, 4800);
 
-      const connectTimeout = window.setTimeout(() => {
-        if (this.roomMode === 'connecting' && this.hostConn === conn) {
-          this.statusText = `未找到房间 ${code}，请确认房主已开房`;
-          this.roomMode = 'offline';
-          this.roomCode = '';
-          this.callbacks.onToast(`❌ 连接房间 ${code} 超时，请确认房号正确`);
-          this.cleanupPeer();
-          this.emitChange();
+    client.on('connect', () => {
+      if (this.client !== client) return;
+      if (this.connectTimeoutId) {
+        window.clearTimeout(this.connectTimeoutId);
+        this.connectTimeoutId = null;
+      }
+      client.subscribe(this.roomTopic, { qos: 0 }, (err) => {
+        if (this.client !== client) return;
+        if (err) {
+          this.connectWssBroker(targetMode, idx + 1);
+          return;
         }
-      }, 9000);
-
-      conn.on('open', () => {
-        window.clearTimeout(connectTimeout);
-        if (this.hostConn !== conn) return;
-        this.roomMode = 'joined';
-        this.statusText = `已加入房间 ${code} · 联机同步中`;
-        this.pushSystemChat(`🚀 已成功加入房间 ${code}！`);
-        this.callbacks.onToast(`🎉 已加入好友房间 ${code}！`);
-        const me = this.buildLocalRemoteState();
-        conn.send({ type: 'hello', player: me } satisfies NetPacket);
+        this.roomMode = targetMode;
+        this.statusText =
+          targetMode === 'hosting'
+            ? `🟢 房间 ${this.roomCode} 已连通（${broker.name} · 跨设备实时在线）`
+            : `🟢 已加入房间 ${this.roomCode}（${broker.name} · 跨设备实时在线）`;
+        this.pushSystemChat(`✅ 已连通 ${broker.name}，跨设备实时同步已开启！`);
+        this.callbacks.onToast(
+          targetMode === 'hosting'
+            ? `🌐 房间 ${this.roomCode} 云端联机已就绪！`
+            : `🎉 已成功连入好友房间 ${this.roomCode}！`,
+        );
+        this.sendPacket({ type: 'hello', player: this.buildLocalRemoteState() });
         this.emitChange();
       });
-
-      conn.on('data', (raw) => {
-        this.handlePacketFromHost(raw as NetPacket);
-      });
-
-      conn.on('close', () => {
-        window.clearTimeout(connectTimeout);
-        if (this.hostConn !== conn) return;
-        this.pushSystemChat('🔌 与房主的连接已断开');
-        this.callbacks.onToast('🔌 房间已关闭或连接已断开');
-        this.leaveRoom(true);
-      });
     });
 
-    peer.on('error', (err) => {
-      if (this.peer !== peer) return;
-      this.statusText = `加入房间失败（${err.type}）`;
-      this.roomMode = 'offline';
-      this.roomCode = '';
-      this.callbacks.onToast(`❌ 加入房间失败：${err.type}`);
-      this.cleanupPeer();
-      this.emitChange();
+    client.on('message', (_topic, payload) => {
+      if (this.client !== client) return;
+      try {
+        const pkt = JSON.parse(payload.toString()) as NetPacket;
+        this.handleIncomingPacket(pkt);
+      } catch {
+        // Ignore malformed packets
+      }
+    });
+
+    client.on('error', () => {
+      if (this.client !== client) return;
+      if (!client.connected) {
+        if (this.connectTimeoutId) {
+          window.clearTimeout(this.connectTimeoutId);
+          this.connectTimeoutId = null;
+        }
+        this.connectWssBroker(targetMode, idx + 1);
+      }
     });
   }
 
   public leaveRoom(silent = false): void {
     const wasInRoom = this.roomMode !== 'offline';
-    this.cleanupPeer();
+    if (this.roomMode === 'hosting' || this.roomMode === 'joined') {
+      this.sendPacket({
+        type: 'leave',
+        playerId: this.profile.playerId,
+        nickname: this.profile.nickname,
+      });
+    }
+    this.cleanupMqttOnly();
+    try {
+      this.localChannel?.close();
+    } catch {
+      // ignore
+    }
+    this.localChannel = null;
+    this.roomTopic = '';
+
     // Remove only real remote players; keep AI companions if user enabled them
     for (const [id, p] of this.remotePlayers) {
       if (!p.isAi) this.remotePlayers.delete(id);
@@ -395,103 +410,66 @@ export class MultiplayerManager {
     this.emitChange();
   }
 
-  private cleanupPeer(): void {
-    try {
-      this.hostConn?.close();
-    } catch {
-      // ignore
+  private cleanupMqttOnly(): void {
+    if (this.connectTimeoutId) {
+      window.clearTimeout(this.connectTimeoutId);
+      this.connectTimeoutId = null;
     }
-    this.hostConn = null;
-    for (const entry of this.guestConns.values()) {
+    if (this.client) {
       try {
-        entry.conn.close();
+        this.client.removeAllListeners();
+        this.client.end(true);
       } catch {
         // ignore
       }
+      this.client = null;
     }
-    this.guestConns.clear();
-    try {
-      this.peer?.destroy();
-    } catch {
-      // ignore
-    }
-    this.peer = null;
   }
 
-  private handlePacketFromGuest(conn: DataConnection, pkt: NetPacket): void {
+  private handleIncomingPacket(pkt: NetPacket): void {
     if (!pkt || typeof pkt !== 'object') return;
     if (pkt.type === 'hello') {
-      const entry = this.guestConns.get(conn.peer);
-      if (entry) entry.playerId = pkt.player.id;
-      const joined: RemotePlayerState = { ...pkt.player, lastSeen: performance.now(), isHost: false };
-      this.remotePlayers.set(joined.id, joined);
-
-      // Send current roster (host + all peers) to the newly joined guest
-      const roster: RemotePlayerState[] = [
-        { ...this.buildLocalRemoteState(), isHost: true },
-        ...Array.from(this.remotePlayers.values()).filter((p) => p.id !== joined.id),
-      ];
-      conn.send({ type: 'roster', players: roster } satisfies NetPacket);
-
-      // Announce newcomer to all other guests
-      this.broadcastFromHost({ type: 'hello', player: joined }, conn.peer);
-      this.pushSystemChat(`✨ ${joined.nickname} (Lv.${joined.level}) 加入了猫咖海岛！`);
-      this.callbacks.onToast(`👋 ${joined.nickname} 加入了你的联机房间！`);
-      this.emitChange();
-    } else if (pkt.type === 'state') {
-      const prev = this.remotePlayers.get(pkt.player.id);
-      this.remotePlayers.set(pkt.player.id, {
-        ...pkt.player,
-        chatBubble: prev?.chatBubble,
-        chatBubbleUntil: prev?.chatBubbleUntil,
-        lastSeen: performance.now(),
-      });
-      this.broadcastFromHost(pkt, conn.peer);
-    } else if (pkt.type === 'chat') {
-      this.receiveChatMessage(pkt.msg);
-      this.broadcastFromHost(pkt, conn.peer);
-    } else if (pkt.type === 'skill') {
-      this.callbacks.onRemoteSkill?.(pkt.playerId, pkt.skillId, pkt.x, pkt.y, pkt.z);
-      this.broadcastFromHost(pkt, conn.peer);
-    } else if (pkt.type === 'friend_req' || pkt.type === 'friend_accept' || pkt.type === 'gift') {
-      this.handleTargetedSocialPacket(pkt);
-      this.broadcastFromHost(pkt, conn.peer);
-    }
-  }
-
-  private handlePacketFromHost(pkt: NetPacket): void {
-    if (!pkt || typeof pkt !== 'object') return;
-    if (pkt.type === 'roster') {
-      for (const p of pkt.players) {
-        if (p.id === this.profile.playerId) continue;
-        this.remotePlayers.set(p.id, { ...p, lastSeen: performance.now() });
+      if (pkt.player.id === this.profile.playerId) return;
+      const isNew = !this.remotePlayers.has(pkt.player.id);
+      this.remotePlayers.set(pkt.player.id, { ...pkt.player, lastSeen: performance.now() });
+      if (isNew) {
+        this.pushSystemChat(`✨ ${pkt.player.nickname} (Lv.${pkt.player.level}) 加入了海岛！`);
+        this.callbacks.onToast(`👋 ${pkt.player.nickname} 加入了当前联机房间！`);
+      }
+      // Reply once so the newcomer sees us immediately
+      if (!pkt.reply) {
+        this.sendPacket({ type: 'hello', player: this.buildLocalRemoteState(), reply: true });
       }
       this.emitChange();
-    } else if (pkt.type === 'hello') {
-      if (pkt.player.id === this.profile.playerId) return;
-      this.remotePlayers.set(pkt.player.id, { ...pkt.player, lastSeen: performance.now() });
-      this.pushSystemChat(`✨ ${pkt.player.nickname} 加入了房间`);
-      this.emitChange();
     } else if (pkt.type === 'state') {
       if (pkt.player.id === this.profile.playerId) return;
       const prev = this.remotePlayers.get(pkt.player.id);
+      const wasMissing = !prev;
       this.remotePlayers.set(pkt.player.id, {
         ...pkt.player,
         chatBubble: prev?.chatBubble,
         chatBubbleUntil: prev?.chatBubbleUntil,
         lastSeen: performance.now(),
       });
+      if (wasMissing) {
+        this.emitChange();
+      }
     } else if (pkt.type === 'leave') {
+      if (pkt.playerId === this.profile.playerId) return;
       const left = this.remotePlayers.get(pkt.playerId);
       this.remotePlayers.delete(pkt.playerId);
-      if (left) this.pushSystemChat(`👋 ${left.nickname} 离开了房间`);
-      this.emitChange();
+      if (left) {
+        this.pushSystemChat(`👋 ${left.nickname} 离开了房间`);
+        this.emitChange();
+      }
     } else if (pkt.type === 'chat') {
+      if (pkt.msg.senderId === this.profile.playerId) return;
+      if (this.seenChatIds.has(pkt.msg.id)) return;
+      this.seenChatIds.add(pkt.msg.id);
       this.receiveChatMessage(pkt.msg);
     } else if (pkt.type === 'skill') {
-      if (pkt.playerId !== this.profile.playerId) {
-        this.callbacks.onRemoteSkill?.(pkt.playerId, pkt.skillId, pkt.x, pkt.y, pkt.z);
-      }
+      if (pkt.playerId === this.profile.playerId) return;
+      this.callbacks.onRemoteSkill?.(pkt.playerId, pkt.skillId, pkt.x, pkt.y, pkt.z);
     } else if (pkt.type === 'friend_req' || pkt.type === 'friend_accept' || pkt.type === 'gift') {
       this.handleTargetedSocialPacket(pkt);
     }
@@ -501,6 +479,13 @@ export class MultiplayerManager {
     pkt: Extract<NetPacket, { type: 'friend_req' | 'friend_accept' | 'gift' }>,
   ): void {
     if (pkt.targetId !== this.profile.playerId) return;
+    const dedupeKey =
+      pkt.type === 'gift'
+        ? `gift-${pkt.fromId}-${pkt.coins}-${Math.floor(Date.now() / 3000)}`
+        : `${pkt.type}-${pkt.from.id}-${pkt.from.ts}`;
+    if (this.seenSocialIds.has(dedupeKey)) return;
+    this.seenSocialIds.add(dedupeKey);
+
     if (pkt.type === 'friend_req') {
       if (this.friends.some((f) => f.id === pkt.from.id)) return;
       if (!this.incomingRequests.some((r) => r.id === pkt.from.id)) {
@@ -526,27 +511,21 @@ export class MultiplayerManager {
     }
   }
 
-  private broadcastFromHost(pkt: NetPacket, excludePeer?: string): void {
-    for (const [peerId, entry] of this.guestConns) {
-      if (peerId === excludePeer) continue;
-      if (entry.conn.open) {
-        try {
-          entry.conn.send(pkt);
-        } catch {
-          // ignore transient drop
-        }
-      }
-    }
-  }
-
   private sendPacket(pkt: NetPacket): void {
-    if (this.roomMode === 'hosting') {
-      this.broadcastFromHost(pkt);
-    } else if (this.roomMode === 'joined' && this.hostConn?.open) {
+    // 1. Instant local BroadcastChannel
+    if (this.localChannel) {
       try {
-        this.hostConn.send(pkt);
+        this.localChannel.postMessage(pkt);
       } catch {
         // ignore
+      }
+    }
+    // 2. Global WSS MQTT Relay
+    if (this.client?.connected && this.roomTopic) {
+      try {
+        this.client.publish(this.roomTopic, JSON.stringify(pkt), { qos: 0 });
+      } catch {
+        // ignore transient drop
       }
     }
   }
@@ -598,6 +577,7 @@ export class MultiplayerManager {
       text,
       ts: Date.now(),
     };
+    this.seenChatIds.add(msg.id);
     this.receiveChatMessage(msg);
     this.sendPacket({ type: 'chat', msg });
 
@@ -681,7 +661,6 @@ export class MultiplayerManager {
     };
     this.upsertFriend(entry);
 
-    // If this player is currently in our P2P room, send a real-time friend request packet too!
     if (remote && !remote.isAi) {
       this.sendPacket({
         type: 'friend_req',
@@ -741,7 +720,6 @@ export class MultiplayerManager {
     this.emitChange();
   }
 
-  /** Send daily gift (+30 coins & +5 hearts mutual reward; live P2P delivery if in same room) */
   public sendDailyGift(friendId: string): { ok: boolean; coins: number; hearts: number } {
     const friend = this.friends.find((f) => f.id === friendId);
     if (!friend) return { ok: false, coins: 0, hearts: 0 };
@@ -753,7 +731,6 @@ export class MultiplayerManager {
     friend.lastGiftDate = today;
     this.persistSocialData();
 
-    // Live P2P gift delivery if friend is in the current room
     if (this.remotePlayers.has(friendId) && !friend.isAi) {
       this.sendPacket({
         type: 'gift',
@@ -846,17 +823,32 @@ export class MultiplayerManager {
     return this.aiCompanionsEnabled;
   }
 
-  /** Per-frame tick: sends local player state at 15 Hz & animates AI companions */
+  /** Per-frame tick: sends local player state at 12 Hz, prunes timed-out peers & animates AI companions */
   public update(dt: number, localSnap: LocalPlayerSnapshot): void {
     this.lastLocalSnap = localSnap;
     this.syncTimer += dt;
-    if (this.syncTimer >= 0.066 && (this.roomMode === 'hosting' || this.roomMode === 'joined')) {
+    if (this.syncTimer >= 0.085 && (this.roomMode === 'hosting' || this.roomMode === 'joined')) {
       this.syncTimer = 0;
-      const statePkt: NetPacket = {
+      this.sendPacket({
         type: 'state',
         player: this.buildLocalRemoteState(),
-      };
-      this.sendPacket(statePkt);
+      });
+    }
+
+    // Prune disconnected real peers after 9s of silence
+    this.pruneTimer += dt;
+    if (this.pruneTimer >= 2.0) {
+      this.pruneTimer = 0;
+      const now = performance.now();
+      let removed = false;
+      for (const [id, p] of this.remotePlayers) {
+        if (!p.isAi && now - p.lastSeen > 9000) {
+          this.remotePlayers.delete(id);
+          this.pushSystemChat(`🔌 ${p.nickname} 已离线`);
+          removed = true;
+        }
+      }
+      if (removed) this.emitChange();
     }
 
     // Animate AI companions strolling naturally around the café plaza & beach
@@ -912,6 +904,10 @@ export class MultiplayerManager {
         }
       }
     }
+  }
+
+  public getBrokerName(): string {
+    return WSS_BROKERS[this.brokerIndex]?.name ?? '本地通道';
   }
 
   private emitChange(): void {
