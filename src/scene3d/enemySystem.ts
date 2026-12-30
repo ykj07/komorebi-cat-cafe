@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { getGroundHeight, isOnOuterIsland, resolveWorldCollision } from './collision.ts';
 import { instantiateNormalizedGLB } from './glbLoader.ts';
 
-export type EnemyKind = 'pirate' | 'skeleton' | 'boss';
+export type EnemyKind = 'pirate' | 'skeleton' | 'monster' | 'boss';
 
 export interface EnemyHitResult {
   name: string;
@@ -54,6 +54,8 @@ export interface EnemySystem {
   hitMeshes: THREE.Mesh[];
   applyHit(hitMesh: THREE.Object3D, damage: number): EnemyHitResult | null;
   getPositions(): Array<{ x: number; z: number; dead: boolean; kind: EnemyKind }>;
+  getAliveCount(): { alive: number; total: number };
+  respawnAllNow(): number;
   update(
     elapsed: number,
     dt: number,
@@ -127,21 +129,42 @@ export function createEnemySystem(): EnemySystem {
     z: number;
     onOuter: boolean;
   }> = [
-    // 2 Main-Island outer wilderness raiders (well away from cozy café courtyard!)
-    { id: 'pirate_west', kind: 'pirate', x: -38.0, z: 12.5, onOuter: false },
-    { id: 'pirate_east', kind: 'pirate', x: 42.0, z: -15.5, onOuter: false },
-    // 4 Outer Pirate Treasure Island guardians (including 👑 Pirate King Boss!)
+    // 1. West Coast Pirate Camp (4 enemies — visible right past the west garden!)
+    { id: 'west_pirate_1', kind: 'pirate', x: -24.5, z: 9.5, onOuter: false },
+    { id: 'west_pirate_2', kind: 'pirate', x: -31.0, z: 17.5, onOuter: false },
+    { id: 'west_monster_1', kind: 'monster', x: -36.5, z: 2.5, onOuter: false },
+    { id: 'west_skel_1', kind: 'skeleton', x: -28.0, z: -10.0, onOuter: false },
+    // 2. East Forest Skeleton & Monster Raiders (4 enemies)
+    { id: 'east_pirate_1', kind: 'pirate', x: 31.5, z: -7.5, onOuter: false },
+    { id: 'east_monster_1', kind: 'monster', x: 37.5, z: 6.5, onOuter: false },
+    { id: 'east_pirate_2', kind: 'pirate', x: 30.5, z: 18.0, onOuter: false },
+    { id: 'east_skel_1', kind: 'skeleton', x: 42.0, z: -15.5, onOuter: false },
+    // 3. North Forbidden Monster Grove (4 enemies)
+    { id: 'north_monster_1', kind: 'monster', x: -14.5, z: -30.5, onOuter: false },
+    { id: 'north_monster_2', kind: 'monster', x: 6.5, z: -32.0, onOuter: false },
+    { id: 'north_skel_1', kind: 'skeleton', x: 22.0, z: -26.5, onOuter: false },
+    { id: 'north_pirate_1', kind: 'pirate', x: -24.5, z: -24.0, onOuter: false },
+    // 4. Outer Pirate Treasure Island Garrison (6 enemies including 👑 Pirate King Boss!)
     { id: 'outer_pirate_1', kind: 'pirate', x: -8.5, z: 113.5, onOuter: true },
     { id: 'outer_pirate_2', kind: 'pirate', x: 9.2, z: 114.5, onOuter: true },
+    { id: 'outer_pirate_3', kind: 'pirate', x: 13.0, z: 124.5, onOuter: true },
+    { id: 'outer_monster_1', kind: 'monster', x: -13.5, z: 121.0, onOuter: true },
     { id: 'outer_boss_1', kind: 'boss', x: 0.5, z: 125.0, onOuter: true },
-    { id: 'outer_boss_2', kind: 'skeleton', x: -10.5, z: 128.5, onOuter: true },
+    { id: 'outer_boss_2', kind: 'skeleton', x: -10.5, z: 129.0, onOuter: true },
   ];
 
   spawns.forEach((sp, idx) => {
     const isPirateKing = sp.kind === 'boss';
+    const isMonster = sp.kind === 'monster';
     const isHeavy = sp.kind === 'skeleton' || isPirateKing;
-    const name = isPirateKing ? '👑 黑胡子海盗王' : sp.kind === 'skeleton' ? '重甲骷髅船长' : '海盗掠夺者';
-    const maxHp = isPirateKing ? 420 : sp.kind === 'skeleton' ? 220 : 120;
+    const name = isPirateKing
+      ? '👑 黑胡子海盗王'
+      : isMonster
+        ? '剧毒食人花魔兽'
+        : sp.kind === 'skeleton'
+          ? '重甲骷髅船长'
+          : '海盗掠夺者';
+    const maxHp = isPirateKing ? 420 : sp.kind === 'skeleton' ? 220 : isMonster ? 165 : 120;
 
     const root = new THREE.Group();
     const gy = getGroundHeight(sp.x, sp.z);
@@ -151,14 +174,14 @@ export function createEnemySystem(): EnemySystem {
     const modelWrap = new THREE.Group();
     root.add(modelWrap);
 
-    // Subtle hostile ground ring (radiant gold aura for Pirate King Boss!)
+    // Subtle hostile ground ring (radiant gold aura for Boss, toxic purple for Monster!)
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(isPirateKing ? 1.05 : 0.68, isPirateKing ? 1.42 : 0.88, 24),
       new THREE.MeshBasicMaterial({
-        color: isPirateKing ? '#ffd23f' : isHeavy ? '#ff3d57' : '#ff7b4a',
+        color: isPirateKing ? '#ffd23f' : isMonster ? '#c84bff' : isHeavy ? '#ff3d57' : '#ff7b4a',
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: isPirateKing ? 0.72 : 0.45,
+        opacity: isPirateKing ? 0.72 : 0.48,
         depthWrite: false,
       }),
     );
@@ -166,17 +189,15 @@ export function createEnemySystem(): EnemySystem {
     ring.position.y = 0.06;
     root.add(ring);
 
-    // Generous invisible hitbox cylinder for crisp firearm & knife hit detection
     const hitMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(isPirateKing ? 0.92 : 0.68, isPirateKing ? 0.95 : 0.72, isPirateKing ? 2.9 : isHeavy ? 2.45 : 2.1, 10),
+      new THREE.CylinderGeometry(isPirateKing ? 0.92 : isMonster ? 0.82 : 0.68, isPirateKing ? 0.95 : 0.72, isPirateKing ? 2.9 : isHeavy ? 2.45 : 2.15, 10),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
-    hitMesh.position.y = isPirateKing ? 1.45 : isHeavy ? 1.22 : 1.05;
+    hitMesh.position.y = isPirateKing ? 1.45 : isHeavy ? 1.22 : 1.08;
     hitMesh.userData = { enemyId: sp.id };
     root.add(hitMesh);
     hitMeshes.push(hitMesh);
 
-    // 3D Floating HP Bar Sprite
     const hpCanvas = document.createElement('canvas');
     hpCanvas.width = 256;
     hpCanvas.height = 68;
@@ -186,14 +207,18 @@ export function createEnemySystem(): EnemySystem {
       new THREE.SpriteMaterial({ map: hpTex, transparent: true, depthTest: false }),
     );
     hpSprite.scale.set(isPirateKing ? 3.1 : 2.5, isPirateKing ? 0.82 : 0.66, 1);
-    hpSprite.position.set(0, isPirateKing ? 3.35 : isHeavy ? 2.85 : 2.48, 0);
+    hpSprite.position.set(0, isPirateKing ? 3.35 : isHeavy ? 2.85 : 2.52, 0);
     root.add(hpSprite);
     redrawEnemyHpBar(hpCanvas, hpTex, name, maxHp, maxHp, false);
 
     // Load optimized CC0 PBR enemy model
-    const glbFile = sp.kind === 'skeleton' ? 'enemy_skeleton_hd.glb' : 'enemy_pirate_hd.glb';
+    const glbFile = isMonster
+      ? 'enemy_monster_hd.glb'
+      : sp.kind === 'skeleton'
+        ? 'enemy_skeleton_hd.glb'
+        : 'enemy_pirate_hd.glb';
     void instantiateNormalizedGLB(glbFile, {
-      targetMaxDim: isPirateKing ? 2.75 : isHeavy ? 2.25 : 1.95,
+      targetMaxDim: isPirateKing ? 2.75 : isMonster ? 2.3 : isHeavy ? 2.25 : 1.95,
       groundAtZero: true,
       centerXZ: true,
       castShadow: true,
@@ -205,7 +230,7 @@ export function createEnemySystem(): EnemySystem {
       .catch(() => {
         const body = new THREE.Mesh(
           new THREE.CapsuleGeometry(0.4, 1.1, 6, 10),
-          new THREE.MeshStandardMaterial({ color: isHeavy ? '#7b3f52' : '#9c3d2e', roughness: 0.7 }),
+          new THREE.MeshStandardMaterial({ color: isMonster ? '#7e3ca8' : isHeavy ? '#7b3f52' : '#9c3d2e', roughness: 0.7 }),
         );
         body.position.y = 1.0;
         modelWrap.add(body);
@@ -229,14 +254,14 @@ export function createEnemySystem(): EnemySystem {
       heading: idx * 1.1,
       hp: maxHp,
       maxHp,
-      speed: isPirateKing ? 3.4 : isHeavy ? 3.1 : 3.7,
-      aggroRange: isPirateKing ? 22 : isHeavy ? 20 : 18,
-      attackRange: isPirateKing ? 2.8 : 2.45,
-      attackDamage: isPirateKing ? 24 : isHeavy ? 18 : 12,
-      attackCooldown: isPirateKing ? 1.35 : isHeavy ? 1.45 : 1.2,
+      speed: isPirateKing ? 3.4 : isMonster ? 3.2 : isHeavy ? 3.1 : 3.7,
+      aggroRange: isPirateKing ? 24 : 20,
+      attackRange: isPirateKing ? 2.8 : 2.5,
+      attackDamage: isPirateKing ? 24 : isHeavy ? 18 : isMonster ? 15 : 12,
+      attackCooldown: isPirateKing ? 1.35 : isHeavy ? 1.45 : 1.25,
       attackTimer: 0.4,
-      bountyCoins: isPirateKing ? 220 : isHeavy ? 95 : 48,
-      bountyHearts: isPirateKing ? 12 : isHeavy ? 5 : 2,
+      bountyCoins: isPirateKing ? 220 : isHeavy ? 95 : isMonster ? 72 : 48,
+      bountyHearts: isPirateKing ? 12 : isHeavy ? 5 : isMonster ? 4 : 2,
       dead: false,
       respawnTimer: 0,
       hitFlash: 0,
@@ -263,7 +288,7 @@ export function createEnemySystem(): EnemySystem {
       const defeated = e.hp <= 0;
       if (defeated) {
         e.dead = true;
-        e.respawnTimer = 18.0;
+        e.respawnTimer = 11.0;
         e.group.visible = false;
       } else {
         redrawEnemyHpBar(e.hpCanvas, e.hpTex, e.name, e.hp, e.maxHp, true);
@@ -283,6 +308,29 @@ export function createEnemySystem(): EnemySystem {
 
     getPositions() {
       return agents.map((e) => ({ x: e.x, z: e.z, dead: e.dead, kind: e.kind }));
+    },
+
+    getAliveCount() {
+      let alive = 0;
+      for (const e of agents) if (!e.dead) alive++;
+      return { alive, total: agents.length };
+    },
+
+    respawnAllNow() {
+      let revived = 0;
+      for (const e of agents) {
+        if (e.dead || e.hp < e.maxHp) {
+          e.dead = false;
+          e.hp = e.maxHp;
+          e.x = e.homeX;
+          e.z = e.homeZ;
+          e.alerted = false;
+          e.group.visible = true;
+          redrawEnemyHpBar(e.hpCanvas, e.hpTex, e.name, e.hp, e.maxHp, false);
+          revived++;
+        }
+      }
+      return revived;
     },
 
     update(elapsed, dt, playerX, playerZ, playerInBoat, onPlayerDamaged) {

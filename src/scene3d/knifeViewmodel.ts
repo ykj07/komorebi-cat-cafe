@@ -243,15 +243,19 @@ function createKnifeSkinTexture(skinId: KnifeSkinId): THREE.CanvasTexture {
 export class KnifeViewmodelRig {
   public readonly root = new THREE.Group();
   private pivot = new THREE.Group();
-  private bladeMat: THREE.MeshStandardMaterial;
-  private edgeMat: THREE.MeshStandardMaterial;
+  private bladeMat: THREE.MeshPhysicalMaterial;
+  private edgeMat: THREE.MeshPhysicalMaterial;
   private gripMat: THREE.MeshStandardMaterial;
-  private guardMat: THREE.MeshStandardMaterial;
+  private guardMat: THREE.MeshPhysicalMaterial;
   private slashArc: THREE.Mesh;
   private slashArcMat: THREE.MeshBasicMaterial;
   private inspectRing: THREE.Mesh;
   private inspectRingMat: THREE.MeshBasicMaterial;
   private bladeKeyLight: THREE.PointLight;
+  private bladeRimLight: THREE.PointLight;
+  private emberGroup = new THREE.Group();
+  private emberMeshes: Array<{ mesh: THREE.Mesh; phase: number; radius: number; speed: number }> = [];
+  private emberMat: THREE.MeshBasicMaterial;
 
   private models = new Map<KnifeModelId, THREE.Group>();
   private butterflyLeftHandle: THREE.Group | null = null;
@@ -271,33 +275,69 @@ export class KnifeViewmodelRig {
     this.root.add(this.pivot);
     this.root.position.set(0.27, -0.21, -0.56);
 
-    // Dedicated FPV camera-local key light so metallic PBR knife finishes & gems gleam vividly!
-    this.bladeKeyLight = new THREE.PointLight('#ffffff', 2.2, 2.2);
-    this.bladeKeyLight.position.set(-0.22, 0.32, 0.35);
+    // Dual studio camera-local lights (warm key + colored rim) for dazzling specular knife gleams!
+    this.bladeKeyLight = new THREE.PointLight('#fff8eb', 3.4, 2.8);
+    this.bladeKeyLight.position.set(-0.28, 0.36, 0.42);
     this.root.add(this.bladeKeyLight);
 
-    this.bladeMat = new THREE.MeshStandardMaterial({
+    this.bladeRimLight = new THREE.PointLight('#7cf7ff', 2.4, 2.4);
+    this.bladeRimLight.position.set(0.32, -0.1, -0.25);
+    this.root.add(this.bladeRimLight);
+
+    // v20.0 Mirror-gloss MeshPhysicalMaterial with clearcoat + iridescence + PMREM reflection!
+    this.bladeMat = new THREE.MeshPhysicalMaterial({
       color: '#ffffff',
-      roughness: 0.16,
-      metalness: 0.9,
+      roughness: 0.12,
+      metalness: 0.92,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      iridescence: 0.85,
+      iridescenceIOR: 1.42,
+      envMapIntensity: 2.5,
+      bumpScale: 0.015,
     });
-    this.edgeMat = new THREE.MeshStandardMaterial({
-      color: '#eef6ff',
+    this.edgeMat = new THREE.MeshPhysicalMaterial({
+      color: '#ffffff',
       emissive: '#7cf7ff',
-      emissiveIntensity: 0.55,
-      roughness: 0.1,
+      emissiveIntensity: 0.72,
+      roughness: 0.08,
       metalness: 0.98,
+      clearcoat: 1.0,
+      envMapIntensity: 2.8,
     });
     this.gripMat = new THREE.MeshStandardMaterial({
-      color: '#1b1f29',
-      roughness: 0.62,
-      metalness: 0.25,
+      color: '#181c24',
+      roughness: 0.52,
+      metalness: 0.32,
+      envMapIntensity: 1.2,
     });
-    this.guardMat = new THREE.MeshStandardMaterial({
+    this.guardMat = new THREE.MeshPhysicalMaterial({
       color: '#465063',
-      roughness: 0.26,
-      metalness: 0.88,
+      roughness: 0.18,
+      metalness: 0.94,
+      clearcoat: 0.85,
+      envMapIntensity: 2.2,
     });
+
+    // Floating Mythic/Collector glowing energy embers orbiting the blade!
+    this.emberMat = new THREE.MeshBasicMaterial({
+      color: '#7cf7ff',
+      transparent: true,
+      opacity: 0.85,
+    });
+    const emberGeo = new THREE.OctahedronGeometry(0.009, 0);
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(emberGeo, this.emberMat);
+      m.frustumCulled = false;
+      this.emberGroup.add(m);
+      this.emberMeshes.push({
+        mesh: m,
+        phase: (Math.PI * 2 * i) / 10,
+        radius: 0.055 + (i % 3) * 0.025,
+        speed: 1.8 + (i % 4) * 0.45,
+      });
+    }
+    this.pivot.add(this.emberGroup);
 
     // Glowing 3D crescent slash arc
     this.slashArcMat = new THREE.MeshBasicMaterial({
@@ -590,20 +630,25 @@ export class KnifeViewmodelRig {
       this.skinTexCache.set(skin.id, tex);
     }
     this.bladeMat.map = tex;
+    this.bladeMat.bumpMap = tex;
     this.bladeMat.metalness = skin.metalness;
     this.bladeMat.roughness = skin.roughness;
     this.bladeMat.emissive.set(skin.emissive);
     this.bladeMat.emissiveIntensity = skin.emissiveIntensity;
+    this.bladeMat.iridescence = skin.id === 'printstream' || skin.id === 'marble_fade' || skin.id === 'blue_gem' ? 1.0 : 0.72;
     this.bladeMat.needsUpdate = true;
 
     this.edgeMat.color.set(skin.edgeGlowColor);
     this.edgeMat.emissive.set(skin.edgeGlowColor);
-    this.edgeMat.emissiveIntensity = Math.max(0.35, skin.emissiveIntensity + 0.25);
+    this.edgeMat.emissiveIntensity = Math.max(0.45, skin.emissiveIntensity + 0.3);
     this.gripMat.color.set(skin.hiltColor);
     this.guardMat.color.set(skin.guardColor);
     this.slashArcMat.color.set(skin.edgeGlowColor);
     this.inspectRingMat.color.set(skin.edgeGlowColor);
-    this.bladeKeyLight.color.set(skin.edgeGlowColor).lerp(new THREE.Color('#ffffff'), 0.65);
+    this.bladeKeyLight.color.set(skin.edgeGlowColor).lerp(new THREE.Color('#fff9ee'), 0.72);
+    this.bladeRimLight.color.set(skin.edgeGlowColor);
+    this.emberMat.color.set(skin.edgeGlowColor);
+    this.emberGroup.visible = skin.id !== 'steel';
   }
 
   public triggerSlash(heavy = false): void {
@@ -628,6 +673,22 @@ export class KnifeViewmodelRig {
     const skin = getKnifeSkinDef(this.currentSkin);
     if (skin.flowSpeed > 0 && this.bladeMat.map) {
       this.bladeMat.map.offset.y = (this.bladeMat.map.offset.y + dt * skin.flowSpeed) % 1;
+    }
+
+    // Orbiting glowing energy embers along blade length!
+    if (this.emberGroup.visible) {
+      for (const e of this.emberMeshes) {
+        const t = elapsed * e.speed + e.phase;
+        const rise = ((t * 0.28) % 1);
+        e.mesh.position.set(
+          Math.cos(t) * e.radius,
+          -0.02 + rise * 0.32,
+          Math.sin(t) * e.radius - 0.02,
+        );
+        const s = Math.sin(rise * Math.PI) * 1.15;
+        e.mesh.scale.setScalar(Math.max(0.05, s));
+        e.mesh.rotation.y = t * 2;
+      }
     }
 
     if (this.butterflyLeftHandle && this.butterflyRightHandle) {

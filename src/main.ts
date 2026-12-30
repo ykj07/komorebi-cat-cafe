@@ -47,6 +47,8 @@ function bootstrap(): void {
   const playerXpVal = document.getElementById('player-xp-val');
   const playerXpFill = document.getElementById('player-xp-fill');
   const navCompassBanner = document.getElementById('nav-compass-banner');
+  const enemyWaveBtn = document.getElementById('btn-enemy-wave') as HTMLButtonElement | null;
+  const enemyCountVal = document.getElementById('enemy-count-val');
   const nearbyBtn = document.getElementById('btn-nearby-action') as HTMLButtonElement | null;
   const nearbyLabel = document.getElementById('nearby-action-label');
   const hintBar = document.getElementById('stage-hint-bar');
@@ -263,6 +265,12 @@ function bootstrap(): void {
         });
       });
     }
+    if (enemyWaveBtn) {
+      enemyWaveBtn.addEventListener('click', () => {
+        enemyWaveBtn.blur();
+        r3d.respawnEnemyWave();
+      });
+    }
     if (nearbyBtn) {
       nearbyBtn.addEventListener('click', () => {
         nearbyBtn.blur();
@@ -448,6 +456,11 @@ function bootstrap(): void {
         if (navText && navCompassBanner.textContent !== navText) {
           navCompassBanner.textContent = navText;
         }
+      }
+      if (enemyCountVal) {
+        const es = scene3d.getEnemyStatus();
+        const txt = `${es.alive}/${es.total}`;
+        if (enemyCountVal.textContent !== txt) enemyCountVal.textContent = txt;
       }
       if (skillDock) {
         const cds = scene3d.getSkillCooldowns();

@@ -132,12 +132,23 @@
         <div
           id="valley-minimap"
           class="valley-minimap"
-          title="山谷与海岛小地图：青点=快艇，金块=越野车，红点=敌人，点击可自动漫步"
+          title="山谷与海岛小地图：青点=快艇，金块=越野车，红/紫/金点=18名敌人与海盗王Boss"
         >
           <canvas id="minimap-canvas" width="240" height="240"></canvas>
           <span class="minimap-compass">N</span>
           <span class="minimap-caption">海岛海图</span>
         </div>
+
+        <button
+          id="btn-enemy-wave"
+          type="button"
+          class="enemy-wave-pill"
+          title="点击立即刷新全岛 18 名海盗、骷髅与魔植敌人！"
+        >
+          <span>⚔️ 敌人</span>
+          <strong id="enemy-count-val">18/18</strong>
+          <span class="ew-refresh">↻ 刷怪</span>
+        </button>
 
         <div
           id="virtual-joystick"

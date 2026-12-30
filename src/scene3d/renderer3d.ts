@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SPECIAL_GUESTS, WEATHER_META } from '../data/extras.ts';
 import { getRecipeById } from '../data/recipes.ts';
 import { FORAGE_DEFS } from '../data/valleyGameplay.ts';
@@ -369,6 +370,11 @@ export class Scene3DRenderer {
     this.scene = new THREE.Scene();
     this.scene.background = this.curBgColor.clone();
     this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0034);
+    // v20.0 Studio PMREM reflection map so metallic PBR knife/gun skins gleam like mirror-chrome!
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.72;
+    pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.12, 540);
     const p = CAMERA_PRESETS.follow;
@@ -772,6 +778,18 @@ export class Scene3DRenderer {
       return '🏴‍☠️ 海盗宝藏岛 · 击败 👑黑胡子海盗王 (420 HP) & 按 E 开启黄金宝箱！';
     }
     return null;
+  }
+
+  public getEnemyStatus(): { alive: number; total: number } {
+    return this.enemies.getAliveCount();
+  }
+
+  public respawnEnemyWave(): number {
+    this.engine.audio.unlock();
+    const revived = this.enemies.respawnAllNow();
+    this.engine.audio.playSkillThunder();
+    this.engine.pushToast('⚔️', '全岛 18 名敌潮已集结刷新！', '西岸海盗营、东林骷髅、北山魔植与宝藏岛全军出击！');
+    return revived;
   }
 
   public isKnifeEquipped(): boolean {
@@ -3820,9 +3838,16 @@ export class Scene3DRenderer {
 
     for (const en of this.enemies.getPositions()) {
       if (en.dead) continue;
-      ctx.fillStyle = en.kind === 'boss' ? '#ffd23f' : en.kind === 'skeleton' ? '#ff2a55' : '#ff6b4a';
+      ctx.fillStyle =
+        en.kind === 'boss'
+          ? '#ffd23f'
+          : en.kind === 'monster'
+            ? '#c84bff'
+            : en.kind === 'skeleton'
+              ? '#ff2a55'
+              : '#ff6b4a';
       ctx.beginPath();
-      ctx.arc(toX(en.x), toY(en.z), en.kind === 'boss' ? 5.6 : en.kind === 'skeleton' ? 4.4 : 3.4, 0, Math.PI * 2);
+      ctx.arc(toX(en.x), toY(en.z), en.kind === 'boss' ? 5.6 : en.kind === 'skeleton' ? 4.4 : 3.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = en.kind === 'boss' ? '#b81d24' : '#fff5f5';
       ctx.lineWidth = en.kind === 'boss' ? 1.8 : 1.1;
