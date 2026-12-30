@@ -360,20 +360,20 @@ export class Scene3DRenderer {
       alpha: false,
       preserveDrawingBuffer: true,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.1;
 
     this.scene = new THREE.Scene();
     this.scene.background = this.curBgColor.clone();
     this.scene.fog = new THREE.FogExp2(this.curFogColor.getHex(), 0.0034);
-    // v20.0 Studio PMREM reflection map so metallic PBR knife/gun skins gleam like mirror-chrome!
+    // v22.0 Studio PMREM reflection map so 3-zone metallic PBR knife/gun skins & glass canisters gleam crisply!
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.72;
+    this.scene.environmentIntensity = 0.88;
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(42, 1.5, 0.12, 540);

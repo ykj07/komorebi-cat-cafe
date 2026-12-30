@@ -73,10 +73,10 @@ function normalizeBladeUVs(geo: THREE.BufferGeometry): void {
   uv.needsUpdate = true;
 }
 
-/** 512x512 High-Craft Procedural PBR Blade Artwork for CS2 & Valorant Masterpiece Skins */
+/** 1024x1024 UHD Procedural PBR Blade Artwork for CS2 & Valorant Masterpiece Skins */
 function createKnifeSkinTexture(skinId: KnifeSkinId): THREE.CanvasTexture {
   const def = getKnifeSkinDef(skinId);
-  const S = 512;
+  const S = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -90,182 +90,183 @@ function createKnifeSkinTexture(skinId: KnifeSkinId): THREE.CanvasTexture {
   ctx.fillRect(0, 0, S, S);
 
   if (def.pattern === 'kuronami') {
-    // Valorant Kuronami: obsidian midnight blade + flowing turquoise wave mist + glowing silver-cyan edge
-    for (let i = 0; i < 14; i++) {
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(100, 245, 255, 0.52)' : 'rgba(205, 252, 255, 0.35)';
-      ctx.lineWidth = 4 + (i % 3) * 3;
+    // Valorant Kuronami UHD: deep midnight obsidian + sharp Damascus wave ripples + razor silver-cyan edge
+    ctx.fillStyle = '#070e1c';
+    ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 36; i++) {
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(92, 244, 255, 0.72)' : i % 2 === 0 ? 'rgba(22, 118, 178, 0.55)' : 'rgba(215, 253, 255, 0.42)';
+      ctx.lineWidth = 2.5 + (i % 4) * 2.2;
       ctx.beginPath();
-      const baseY = i * 38;
-      for (let x = 0; x <= S; x += 16) {
-        const y = baseY + Math.sin(x * 0.022 + i * 0.9) * 26;
+      const baseY = i * 30;
+      for (let x = 0; x <= S; x += 12) {
+        const y = baseY + Math.sin(x * 0.014 + i * 0.72) * 34 + Math.cos(x * 0.036 - i * 0.4) * 11;
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
     }
-    // Glowing white-cyan blade-edge rim highlight along right side (u -> 1)
-    const rim = ctx.createLinearGradient(S * 0.72, 0, S, 0);
+    const rim = ctx.createLinearGradient(S * 0.76, 0, S, 0);
     rim.addColorStop(0, 'rgba(100, 245, 255, 0)');
-    rim.addColorStop(1, 'rgba(180, 255, 255, 0.85)');
+    rim.addColorStop(0.7, 'rgba(130, 245, 255, 0.45)');
+    rim.addColorStop(1, 'rgba(230, 255, 255, 0.96)');
     ctx.fillStyle = rim;
-    ctx.fillRect(S * 0.72, 0, S * 0.28, S);
+    ctx.fillRect(S * 0.76, 0, S * 0.24, S);
   } else if (def.pattern === 'rgx_cyber') {
-    // Valorant RGX 11z Pro: dark carbon tactical body + blazing neon cyan/lime/magenta LED strips!
-    ctx.fillStyle = '#121620';
+    // Valorant RGX 11z Pro UHD: crisp woven carbon fiber + razor neon cyan/lime/magenta LED conduits
+    ctx.fillStyle = '#0e1118';
     ctx.fillRect(0, 0, S, S);
-    // Carbon fiber micro-weave
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillStyle = 'rgba(255,255,255,0.065)';
     for (let y = 0; y < S; y += 12) {
       for (let x = (y % 24 === 0 ? 0 : 6); x < S; x += 12) {
         ctx.fillRect(x, y, 5, 5);
       }
     }
-    // Glowing central LED energy spine
     const led = ctx.createLinearGradient(0, 0, 0, S);
     led.addColorStop(0, '#00ffd5');
-    led.addColorStop(0.5, '#38f2ff');
+    led.addColorStop(0.48, '#38f2ff');
     led.addColorStop(1, '#ff3cac');
     ctx.fillStyle = led;
-    ctx.fillRect(S * 0.42, 0, S * 0.18, S);
-    // High-tech circuit branches
-    ctx.strokeStyle = '#6bffea';
+    ctx.fillRect(S * 0.44, 0, S * 0.12, S);
+    ctx.strokeStyle = '#7affef';
     ctx.lineWidth = 4;
     for (let y = 32; y < S; y += 64) {
       ctx.beginPath();
-      ctx.moveTo(S * 0.42, y);
-      ctx.lineTo(S * 0.16, y);
-      ctx.lineTo(S * 0.08, y + 24);
-      ctx.moveTo(S * 0.6, y + 20);
-      ctx.lineTo(S * 0.84, y + 20);
-      ctx.lineTo(S * 0.94, y + 44);
+      ctx.moveTo(S * 0.44, y);
+      ctx.lineTo(S * 0.18, y);
+      ctx.lineTo(S * 0.08, y + 28);
+      ctx.moveTo(S * 0.56, y + 20);
+      ctx.lineTo(S * 0.82, y + 20);
+      ctx.lineTo(S * 0.94, y + 48);
       ctx.stroke();
     }
   } else if (def.pattern === 'reaver') {
-    // Valorant Reaver 2.0: dark obsidian gothic metal + glowing cursed violet energy veins & sigils
-    ctx.fillStyle = '#140d21';
+    // Valorant Reaver 2.0 UHD: obsidian gothic forged steel + sharp cursed violet veins & runes
+    ctx.fillStyle = '#0f091a';
     ctx.fillRect(0, 0, S, S);
-    for (let i = 0; i < 20; i++) {
-      const cx = (i * 97) % S;
-      const cy = (i * 131) % S;
-      const rg = ctx.createRadialGradient(cx, cy, 8, cx, cy, 110);
-      rg.addColorStop(0, 'rgba(218, 108, 255, 0.55)');
-      rg.addColorStop(0.5, 'rgba(110, 28, 196, 0.35)');
-      rg.addColorStop(1, 'rgba(20, 12, 34, 0)');
+    for (let i = 0; i < 28; i++) {
+      const cx = (i * 157) % S;
+      const cy = (i * 211) % S;
+      const rg = ctx.createRadialGradient(cx, cy, 8, cx, cy, 165);
+      rg.addColorStop(0, 'rgba(222, 118, 255, 0.58)');
+      rg.addColorStop(0.45, 'rgba(108, 24, 198, 0.32)');
+      rg.addColorStop(1, 'rgba(15, 9, 26, 0)');
       ctx.fillStyle = rg;
       ctx.fillRect(0, 0, S, S);
     }
-    ctx.strokeStyle = 'rgba(235, 165, 255, 0.82)';
-    ctx.lineWidth = 3.5;
-    for (let y = 40; y < S; y += 72) {
+    ctx.strokeStyle = 'rgba(242, 185, 255, 0.88)';
+    ctx.lineWidth = 4;
+    for (let y = 48; y < S; y += 96) {
       ctx.beginPath();
-      ctx.moveTo(S * 0.15, y);
-      ctx.lineTo(S * 0.5, y - 24);
-      ctx.lineTo(S * 0.85, y);
-      ctx.lineTo(S * 0.5, y + 24);
+      ctx.moveTo(S * 0.16, y);
+      ctx.lineTo(S * 0.5, y - 34);
+      ctx.lineTo(S * 0.84, y);
+      ctx.lineTo(S * 0.5, y + 34);
       ctx.closePath();
       ctx.stroke();
     }
   } else if (def.pattern === 'champions') {
-    // Valorant Champions Black-Gold: obsidian carbon + imperial 24K molten gold V-chevron filigree
-    ctx.fillStyle = '#141319';
+    // Valorant Champions UHD: obsidian brushed carbon + 24K molten gold chevron filigree & specular edge
+    ctx.fillStyle = '#100f14';
     ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    for (let y = 0; y < S; y += 10) {
+      for (let x = (y % 20 === 0 ? 0 : 5); x < S; x += 10) {
+        ctx.fillRect(x, y, 4, 4);
+      }
+    }
     const goldGrad = ctx.createLinearGradient(0, 0, S, S);
-    goldGrad.addColorStop(0, '#fff2a6');
-    goldGrad.addColorStop(0.5, '#f2b830');
-    goldGrad.addColorStop(1, '#a86b10');
+    goldGrad.addColorStop(0, '#fff7bd');
+    goldGrad.addColorStop(0.48, '#f5bc33');
+    goldGrad.addColorStop(1, '#9c5f0b');
     ctx.strokeStyle = goldGrad;
-    ctx.lineWidth = 8;
-    for (let y = -60; y < S + 60; y += 54) {
+    ctx.lineWidth = 10;
+    for (let y = -80; y < S + 80; y += 72) {
       ctx.beginPath();
-      ctx.moveTo(0, y + 54);
+      ctx.moveTo(0, y + 72);
       ctx.lineTo(S * 0.5, y);
-      ctx.lineTo(S, y + 54);
+      ctx.lineTo(S, y + 72);
       ctx.stroke();
     }
-    // Radiant gold blade edge
     ctx.fillStyle = goldGrad;
-    ctx.fillRect(S * 0.82, 0, S * 0.18, S);
+    ctx.fillRect(S * 0.84, 0, S * 0.16, S);
   } else if (def.pattern === 'blue_gem') {
-    // CS2 Case Hardened #387 Blue Gem: 92% electric sky-cobalt blue + authentic gold/purple heat flecks
+    // CS2 Case Hardened #387 Blue Gem UHD: deep electric cobalt + crisp heat-treated gold/violet flecks
     const bg = ctx.createLinearGradient(0, 0, S, S);
-    bg.addColorStop(0, '#0088ff');
-    bg.addColorStop(0.45, '#30d5ff');
-    bg.addColorStop(0.82, '#0a6eff');
-    bg.addColorStop(1, '#7a5cff');
+    bg.addColorStop(0, '#0068e6');
+    bg.addColorStop(0.42, '#24ccff');
+    bg.addColorStop(0.78, '#085ae8');
+    bg.addColorStop(1, '#6848f0');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, S, S);
-    // Authentic heat-treated case-hardened marbling clouds
-    for (let i = 0; i < 24; i++) {
-      const cx = (i * 73 + 29) % S;
-      const cy = (i * 113 + 41) % S;
-      const r = 38 + (i % 4) * 24;
+    for (let i = 0; i < 42; i++) {
+      const cx = (i * 137 + 41) % S;
+      const cy = (i * 199 + 67) % S;
+      const r = 48 + (i % 5) * 32;
       const rg = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
-      if (i % 6 === 0) {
-        rg.addColorStop(0, 'rgba(248, 210, 108, 0.72)');
-        rg.addColorStop(1, 'rgba(248, 210, 108, 0)');
+      if (i % 7 === 0) {
+        rg.addColorStop(0, 'rgba(252, 214, 110, 0.78)');
+        rg.addColorStop(1, 'rgba(252, 214, 110, 0)');
       } else if (i % 4 === 0) {
-        rg.addColorStop(0, 'rgba(148, 92, 255, 0.52)');
-        rg.addColorStop(1, 'rgba(148, 92, 255, 0)');
+        rg.addColorStop(0, 'rgba(138, 82, 255, 0.56)');
+        rg.addColorStop(1, 'rgba(138, 82, 255, 0)');
       } else {
-        rg.addColorStop(0, 'rgba(128, 240, 255, 0.55)');
-        rg.addColorStop(1, 'rgba(0, 120, 255, 0)');
+        rg.addColorStop(0, 'rgba(148, 246, 255, 0.58)');
+        rg.addColorStop(1, 'rgba(0, 110, 240, 0)');
       }
       ctx.fillStyle = rg;
       ctx.fillRect(0, 0, S, S);
     }
   } else if (def.pattern === 'marble_fade') {
-    // CS2 Marble Fade Fire & Ice: glossy metallic tri-color crimson, cobalt & molten gold waves
+    // CS2 Marble Fade Fire & Ice UHD
     const mf = ctx.createLinearGradient(0, 0, 0, S);
-    mf.addColorStop(0.0, '#ff1f44');
-    mf.addColorStop(0.32, '#ffbf26');
-    mf.addColorStop(0.65, '#1868ff');
-    mf.addColorStop(1.0, '#ff1f44');
+    mf.addColorStop(0.0, '#eb1438');
+    mf.addColorStop(0.32, '#ffbe26');
+    mf.addColorStop(0.65, '#125ef2');
+    mf.addColorStop(1.0, '#eb1438');
     ctx.fillStyle = mf;
     ctx.fillRect(0, 0, S, S);
-    for (let i = 0; i < 16; i++) {
-      const cx = (i * 89) % S;
-      const cy = (i * 67) % S;
-      const rg = ctx.createRadialGradient(cx, cy, 6, cx, cy, 95);
-      rg.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(255, 70, 110, 0.32)');
+    for (let i = 0; i < 26; i++) {
+      const cx = (i * 149) % S;
+      const cy = (i * 113) % S;
+      const rg = ctx.createRadialGradient(cx, cy, 8, cx, cy, 140);
+      rg.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.3)' : 'rgba(255, 64, 108, 0.34)');
       rg.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = rg;
       ctx.fillRect(0, 0, S, S);
     }
   } else if (def.pattern === 'printstream') {
-    // CS2 Printstream: ultra-clean pearl white + holographic pastel pink/cyan sheen + crisp black stripes
+    // CS2 Printstream UHD: crisp pearlescent white + pastel holo sheen + tactical matte-black graphics
     const ps = ctx.createLinearGradient(0, 0, S, S);
     ps.addColorStop(0, '#ffffff');
-    ps.addColorStop(0.45, '#ffe3f6');
-    ps.addColorStop(0.75, '#d6f7ff');
-    ps.addColorStop(1, '#f7f9fc');
+    ps.addColorStop(0.45, '#ffe0f5');
+    ps.addColorStop(0.75, '#d1f5ff');
+    ps.addColorStop(1, '#f4f7fb');
     ctx.fillStyle = ps;
     ctx.fillRect(0, 0, S, S);
-    ctx.fillStyle = '#1b1e28';
+    ctx.fillStyle = '#141720';
     ctx.fillRect(0, 0, S * 0.16, S);
-    ctx.fillStyle = '#1b1e28';
-    for (let y = 40; y < S; y += 92) {
-      ctx.fillRect(S * 0.22, y, S * 0.56, 8);
-      ctx.fillRect(S * 0.22, y + 18, S * 0.32, 4);
+    for (let y = 56; y < S; y += 116) {
+      ctx.fillRect(S * 0.22, y, S * 0.56, 12);
+      ctx.fillRect(S * 0.22, y + 24, S * 0.32, 6);
     }
   } else if (def.pattern === 'nebula') {
-    // CS2 Doppler Ruby / Gamma Doppler Emerald swirling gemstone nebula
-    for (let i = 0; i < 28; i++) {
-      const cx = (i * 83 + 17) % S;
-      const cy = (i * 127 + 31) % S;
-      const rg = ctx.createRadialGradient(cx, cy, 8, cx, cy, 110);
+    // CS2 Doppler Ruby / Gamma Doppler Emerald UHD
+    for (let i = 0; i < 38; i++) {
+      const cx = (i * 139 + 29) % S;
+      const cy = (i * 211 + 53) % S;
+      const rg = ctx.createRadialGradient(cx, cy, 10, cx, cy, 165);
       rg.addColorStop(0, def.colors[0]);
       rg.addColorStop(0.55, def.colors[1]);
       rg.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = rg;
       ctx.fillRect(0, 0, S, S);
     }
-    // Bright specular gem streaks
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-    ctx.lineWidth = 5;
-    for (let i = 0; i < 10; i++) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+    ctx.lineWidth = 6;
+    for (let i = 0; i < 14; i++) {
       ctx.beginPath();
-      ctx.moveTo(0, i * 56);
-      ctx.bezierCurveTo(S * 0.33, i * 56 - 40, S * 0.66, i * 56 + 40, S, i * 56);
+      ctx.moveTo(0, i * 76);
+      ctx.bezierCurveTo(S * 0.33, i * 76 - 56, S * 0.66, i * 76 + 56, S, i * 76);
       ctx.stroke();
     }
   } else {
@@ -280,8 +281,19 @@ function createKnifeSkinTexture(skinId: KnifeSkinId): THREE.CanvasTexture {
     }
   }
 
+  // Fine forged steel micro-brush grain across all 1024px skins for authentic metallic crispness
+  ctx.strokeStyle = 'rgba(255,255,255,0.055)';
+  ctx.lineWidth = 1.2;
+  for (let y = 0; y < S; y += 6) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(S, y + (y % 12 === 0 ? 3 : -3));
+    ctx.stroke();
+  }
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   return tex;
@@ -462,16 +474,24 @@ export class KnifeViewmodelRig {
           box.getCenter(center);
           inst.root.position.y -= center.y;
 
-          // Preserve original sculpted PBR materials & boost studio PMREM reflection
+          // Preserve original sculpted PBR materials, local Y bounds, & boost studio PMREM reflection
           inst.root.traverse((obj) => {
             const mesh = obj as THREE.Mesh;
             if (!mesh.isMesh) return;
             mesh.frustumCulled = false;
+            if (mesh.geometry) {
+              mesh.geometry.computeBoundingBox();
+              const bb = mesh.geometry.boundingBox;
+              if (bb) {
+                mesh.userData.__minY = bb.min.y;
+                mesh.userData.__maxY = bb.max.y;
+              }
+            }
             const origMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
             if (origMat) {
               const std = origMat as THREE.MeshStandardMaterial;
               if ('envMapIntensity' in std) {
-                std.envMapIntensity = 2.0;
+                std.envMapIntensity = 2.1;
                 std.needsUpdate = true;
               }
               mesh.userData.__origMat = origMat;
@@ -497,10 +517,12 @@ export class KnifeViewmodelRig {
   }
 
   /**
-   * Applies the active skin to a sculpted HD GLB knife:
+   * v22.0 3-Zone Sculpted PBR Shader for HD GLB knives:
    * - 'steel' restores the GLB's 100% authentic sculpted PBR albedo/normal/roughness maps.
-   * - All 9 Mythic/Collector skins upgrade meshes to mirror-gloss MeshPhysicalMaterial
-   *   while preserving the GLB's original sculpted normalMap & roughnessMap!
+   * - All 9 CS2/Valorant skins split the sculpted 19K-tri mesh into 3 realistic zones:
+   *   1) Hilt/Grip (bottom 28%): dark wrapped leather/carbon preserving original grip normal & AO
+   *   2) Guard/Tsuba (28%–38%): gleaming anodized titanium/gold metal
+   *   3) Blade (top 38%–100%): 1024px UHD skin art blended with original fuller/bevel AO + Fresnel rim!
    */
   private applySkinToHdGroup(hdGroup: THREE.Group): void {
     const skin = getKnifeSkinDef(this.currentSkin);
@@ -519,26 +541,115 @@ export class KnifeViewmodelRig {
       }
 
       let skinMat = mesh.userData.__skinMat as THREE.MeshPhysicalMaterial | undefined;
-      if (!skinMat) {
+      let uniforms = mesh.userData.__skinUniforms as
+        | {
+            uMinY: { value: number };
+            uMaxY: { value: number };
+            uOrigMap: { value: THREE.Texture | null };
+            uHasOrigMap: { value: number };
+            uHiltColor: { value: THREE.Color };
+            uGuardColor: { value: THREE.Color };
+            uEdgeGlowColor: { value: THREE.Color };
+          }
+        | undefined;
+
+      if (!skinMat || !uniforms) {
+        const minY = typeof mesh.userData.__minY === 'number' ? mesh.userData.__minY : -0.5;
+        const maxY = typeof mesh.userData.__maxY === 'number' ? mesh.userData.__maxY : 0.5;
+        uniforms = {
+          uMinY: { value: minY },
+          uMaxY: { value: maxY },
+          uOrigMap: { value: orig.map ?? null },
+          uHasOrigMap: { value: orig.map ? 1.0 : 0.0 },
+          uHiltColor: { value: new THREE.Color(skin.hiltColor) },
+          uGuardColor: { value: new THREE.Color(skin.guardColor) },
+          uEdgeGlowColor: { value: new THREE.Color(skin.edgeGlowColor) },
+        };
+        const capturedUniforms = uniforms;
         skinMat = new THREE.MeshPhysicalMaterial({
           color: '#ffffff',
           normalMap: orig.normalMap ?? null,
-          normalScale: orig.normalScale ? orig.normalScale.clone() : new THREE.Vector2(1.15, 1.15),
+          normalScale: orig.normalScale ? orig.normalScale.clone().multiplyScalar(1.25) : new THREE.Vector2(1.25, 1.25),
           roughnessMap: orig.roughnessMap ?? null,
           aoMap: orig.aoMap ?? null,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.06,
+          clearcoatRoughness: 0.05,
           iridescenceIOR: 1.42,
-          envMapIntensity: 2.5,
+          envMapIntensity: 2.6,
         });
+        skinMat.onBeforeCompile = (shader) => {
+          Object.assign(shader.uniforms, capturedUniforms);
+          shader.vertexShader = shader.vertexShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+              varying vec3 vKnifeLocalPos;
+              varying vec2 vKnifeOrigUv;`,
+            )
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+              vKnifeLocalPos = position;
+              #ifdef USE_UV
+                vKnifeOrigUv = uv;
+              #else
+                vKnifeOrigUv = vec2(0.5);
+              #endif`,
+            );
+          shader.fragmentShader = shader.fragmentShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+              varying vec3 vKnifeLocalPos;
+              varying vec2 vKnifeOrigUv;
+              uniform float uMinY;
+              uniform float uMaxY;
+              uniform sampler2D uOrigMap;
+              uniform float uHasOrigMap;
+              uniform vec3 uHiltColor;
+              uniform vec3 uGuardColor;
+              uniform vec3 uEdgeGlowColor;`,
+            )
+            .replace(
+              '#include <map_fragment>',
+              `#include <map_fragment>
+              float kH = clamp((vKnifeLocalPos.y - uMinY) / max(0.0001, uMaxY - uMinY), 0.0, 1.0);
+              vec3 kOrigCol = uHasOrigMap > 0.5 ? texture2D(uOrigMap, vKnifeOrigUv).rgb : vec3(0.75);
+              float kOrigLuma = clamp(dot(kOrigCol, vec3(0.299, 0.587, 0.114)), 0.18, 1.15);
+              float kGuardMask = smoothstep(0.25, 0.29, kH) * (1.0 - smoothstep(0.35, 0.39, kH));
+              float kBladeMask = smoothstep(0.35, 0.40, kH);
+              float kHiltMask = clamp(1.0 - kBladeMask - kGuardMask, 0.0, 1.0);
+              vec3 kHiltCol = uHiltColor * (0.38 + kOrigLuma * 0.95);
+              vec3 kGuardCol = uGuardColor * (0.52 + kOrigLuma * 0.95);
+              vec3 kBladeCol = diffuseColor.rgb * (0.48 + kOrigLuma * 0.85);
+              diffuseColor.rgb = kHiltCol * kHiltMask + kGuardCol * kGuardMask + kBladeCol * kBladeMask;`,
+            )
+            .replace(
+              '#include <roughnessmap_fragment>',
+              `#include <roughnessmap_fragment>
+              roughnessFactor = mix(roughnessFactor, 0.68, kHiltMask);`,
+            )
+            .replace(
+              '#include <emissivemap_fragment>',
+              `#include <emissivemap_fragment>
+              float kFres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.2);
+              totalEmissiveRadiance = totalEmissiveRadiance * (kBladeMask * 0.45) + uEdgeGlowColor * (kFres * kBladeMask * 0.42);`,
+            );
+        };
+        skinMat.customProgramCacheKey = () => 'knife-3zone-pbr-v22';
         mesh.userData.__skinMat = skinMat;
+        mesh.userData.__skinUniforms = uniforms;
       }
+
+      uniforms.uHiltColor.value.set(skin.hiltColor);
+      uniforms.uGuardColor.value.set(skin.guardColor);
+      uniforms.uEdgeGlowColor.value.set(skin.edgeGlowColor);
 
       skinMat.map = tex;
       skinMat.metalness = skin.metalness;
-      skinMat.roughness = Math.max(0.1, skin.roughness);
+      skinMat.roughness = Math.max(0.09, skin.roughness);
       skinMat.emissive.set(skin.emissive);
-      skinMat.emissiveIntensity = skin.emissiveIntensity * 0.85;
+      skinMat.emissiveIntensity = skin.emissiveIntensity * 0.65;
       skinMat.iridescence =
         skin.id === 'printstream' || skin.id === 'marble_fade' || skin.id === 'blue_gem' ? 1.0 : 0.72;
       skinMat.needsUpdate = true;

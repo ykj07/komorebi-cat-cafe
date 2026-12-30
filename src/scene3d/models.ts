@@ -672,31 +672,56 @@ export function buildCafeCabin(): CafeCabinRig {
   const shelfBar = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.1, 0.26), beamMat);
   shelfBar.position.set(0, 2.38, 1.84);
   group.add(shelfBar);
-  const jarColors = ['#8c5432', '#6b8e58', '#d9984a', '#c96844', '#7a5a42', '#e8c47a'];
+  // v22.0 High-Craft Glass & Brushed-Brass Coffee Bean Apothecary Canisters
+  const beanColors = ['#3d2314', '#4e6b3e', '#b56e28', '#8f3f24', '#4a3222', '#c4923e'];
+  const glassJarMat = new THREE.MeshPhysicalMaterial({
+    color: '#ffffff',
+    roughness: 0.08,
+    metalness: 0.05,
+    transmission: 0.55,
+    transparent: true,
+    opacity: 0.62,
+    clearcoat: 1.0,
+    envMapIntensity: 1.8,
+  });
+  const brassLidMat = new THREE.MeshPhysicalMaterial({
+    color: '#d9a452',
+    roughness: 0.22,
+    metalness: 0.88,
+    clearcoat: 0.7,
+    envMapIntensity: 2.0,
+  });
+  const labelMat = matte('#f7efe0', 0.65);
   for (let j = 0; j < 6; j++) {
     const jx = -3.8 + j * 1.52;
-    const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.34, 10), matte(jarColors[j], 0.42));
+    const fill = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.118, 0.24, 20), matte(beanColors[j], 0.52));
+    fill.position.set(jx, 2.55, 1.85);
+    group.add(fill);
+    const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.138, 0.35, 24), glassJarMat);
     jar.position.set(jx, 2.6, 1.85);
     group.add(jar);
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 10), matte('#d8a870', 0.8));
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.136, 0.139, 0.11, 24), labelMat);
+    band.position.set(jx, 2.6, 1.85);
+    group.add(band);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.142, 0.138, 0.055, 24), brassLidMat);
     lid.position.set(jx, 2.79, 1.85);
     group.add(lid);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), brassLidMat);
+    knob.position.set(jx, 2.835, 1.85);
+    group.add(knob);
   }
 
-  // Lush Climbing Ivy Vines framing the left & right front cabin pillars
-  const vineLeafMat = matte('#539453', 0.88);
-  const vineFlowerMat = matte('#f7b5c8', 0.8);
+  // v22.0 Replace blocky dodecahedron ivy blobs with sculpted HD PBR hanging hydrangea & fern baskets!
   for (const side of [-1, 1]) {
-    for (let v = 0; v < 5; v++) {
-      const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24 + (v % 2) * 0.06, 0), vineLeafMat);
-      leaf.position.set(side * 5.55 + Math.sin(v) * 0.15, 0.9 + v * 0.68, 1.9 + (v % 2) * 0.08);
-      group.add(leaf);
-      if (v % 2 === 1) {
-        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.08, 7, 7), vineFlowerMat);
-        fl.position.set(side * 5.55 + (side > 0 ? 0.14 : -0.14), 0.95 + v * 0.68, 2.08);
-        group.add(fl);
-      }
-    }
+    const hangingPlanter = new THREE.Group();
+    hangingPlanter.position.set(side * 5.45, 2.65, 2.05);
+    swapWithHighPolyGLB(hangingPlanter, [], side < 0 ? 'fern_hd.glb' : 'hydrangea_hd.glb', {
+      targetHeight: 1.05,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: side * 0.7,
+    });
+    group.add(hangingPlanter);
     // Cozy Potted Lemon/Citrus Tree flanking porch ends (v10.2 HD PBR potted_lemon_hd.glb)
     const lemonSlot = new THREE.Group();
     lemonSlot.position.set(side * 5.55, 0.34, 2.48);
@@ -730,15 +755,35 @@ export function buildCafeCabin(): CafeCabinRig {
   counterBody.position.y = 0.68;
   counterGroup.add(counterBody);
 
-  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.22, 1.5), matte('#d8a675', 0.75));
+  const counterTopMat = new THREE.MeshPhysicalMaterial({
+    color: '#efe4d3',
+    roughness: 0.24,
+    metalness: 0.04,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.16,
+    envMapIntensity: 1.4,
+  });
+  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.22, 1.5), counterTopMat);
   counterTop.position.y = 1.44;
   counterGroup.add(counterTop);
+  const brassTrim = new THREE.Mesh(new THREE.BoxGeometry(10.64, 0.045, 0.04), brassLidMat);
+  brassTrim.position.set(0, 1.44, 0.755);
+  counterGroup.add(brassTrim);
 
-  // Stacked ceramic mugs accent on left edge of counter
+  // Sculpted HD ceramic teacups accent on left edge of counter
   for (let m = 0; m < 2; m++) {
+    const cupSlot = new THREE.Group();
+    cupSlot.position.set(-4.2 + m * 0.42, 1.55, 0.12);
     const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.22, 12), matte(m === 0 ? '#fff9ee' : '#f4d3be', 0.5));
-    mug.position.set(-4.2 + m * 0.34, 1.66, 0.12);
-    counterGroup.add(mug);
+    mug.position.y = 0.11;
+    cupSlot.add(mug);
+    swapWithHighPolyGLB(cupSlot, [mug], 'teacup_hd.glb', {
+      targetHeight: 0.34,
+      groundAtZero: true,
+      centerXZ: true,
+      rotY: m * 1.1,
+    });
+    counterGroup.add(cupSlot);
   }
 
   // Equipment on counter (y = 1.55)
