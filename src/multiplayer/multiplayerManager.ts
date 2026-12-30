@@ -3,10 +3,11 @@ import type { ActionEmoteId, SkillId } from '../data/skills.ts';
 import type { HotbarItemId, KnifeModelId, KnifeSkinId } from '../types.ts';
 
 const SOCIAL_STORAGE_KEY = 'komorebi_social_v1';
-const ROOM_TOPIC_PREFIX = 'komorebi/catcafe/v24/room/';
+const SESSION_ID_KEY = 'komorebi_mp_session_v25';
+const ROOM_TOPIC_PREFIX = 'komorebi/catcafe/v25/room/';
 const WSS_BROKERS = [
   { name: 'EMQX 极速节点', url: 'wss://broker.emqx.io:8084/mqtt' },
-  { name: 'HiveMQ 备用节点', url: 'wss://broker.hivemq.com:8884/mqtt' },
+  { name: 'HiveMQ 全球节点', url: 'wss://broker.hivemq.com:8884/mqtt' },
 ];
 
 export const AVATAR_COLORS = [
@@ -140,6 +141,7 @@ export class MultiplayerManager {
 
   private client: MqttClient | null = null;
   private localChannel: BroadcastChannel | null = null;
+  private tabSessionId: string;
   private roomTopic = '';
   private brokerIndex = 0;
   private connectTimeoutId: number | null = null;
@@ -158,11 +160,24 @@ export class MultiplayerManager {
     this.profile = loaded.profile;
     this.friends = loaded.friends;
 
+    // Unique per-tab session ID so opening 2 tabs on the same browser works seamlessly as 2 distinct players!
+    let sid = '';
+    try {
+      sid = sessionStorage.getItem(SESSION_ID_KEY) || '';
+      if (!sid) {
+        sid = `${this.profile.playerId}-${randomCode(3)}`;
+        sessionStorage.setItem(SESSION_ID_KEY, sid);
+      }
+    } catch {
+      sid = `${this.profile.playerId}-${randomCode(3)}`;
+    }
+    this.tabSessionId = sid;
+
     window.addEventListener('beforeunload', () => {
       if (this.roomMode === 'hosting' || this.roomMode === 'joined') {
         this.sendPacket({
           type: 'leave',
-          playerId: this.profile.playerId,
+          playerId: this.tabSessionId,
           nickname: this.profile.nickname,
         });
       }
@@ -310,24 +325,27 @@ export class MultiplayerManager {
     this.statusText = `房间 ${this.roomCode} · 正在连接 ${broker.name}...`;
     this.emitChange();
 
-    const clientId = `kc_${this.profile.playerId}_${Math.random().toString(36).slice(2, 7)}`;
+    const clientId = `kc_${this.tabSessionId}_${Math.random().toString(36).slice(2, 6)}`;
     const client = mqtt.connect(broker.url, {
       clientId,
       clean: true,
-      connectTimeout: 4500,
-      reconnectPeriod: 0,
-      keepalive: 25,
+      connectTimeout: 5500,
+      reconnectPeriod: 2500,
+      resubscribe: true,
+      keepalive: 20,
     });
     this.client = client;
 
+    let hasConnectedOnce = false;
     this.connectTimeoutId = window.setTimeout(() => {
-      if (this.client === client && !client.connected) {
+      if (this.client === client && !hasConnectedOnce) {
         this.connectWssBroker(targetMode, idx + 1);
       }
-    }, 4800);
+    }, 5800);
 
     client.on('connect', () => {
       if (this.client !== client) return;
+      hasConnectedOnce = true;
       if (this.connectTimeoutId) {
         window.clearTimeout(this.connectTimeoutId);
         this.connectTimeoutId = null;
@@ -341,8 +359,8 @@ export class MultiplayerManager {
         this.roomMode = targetMode;
         this.statusText =
           targetMode === 'hosting'
-            ? `🟢 房间 ${this.roomCode} 已连通（${broker.name} · 跨设备实时在线）`
-            : `🟢 已加入房间 ${this.roomCode}（${broker.name} · 跨设备实时在线）`;
+            ? `🟢 房间 ${this.roomCode} 已连通（${broker.name} · 稳定同步中）`
+            : `🟢 已加入房间 ${this.roomCode}（${broker.name} · 稳定同步中）`;
         this.pushSystemChat(`✅ 已连通 ${broker.name}，跨设备实时同步已开启！`);
         this.callbacks.onToast(
           targetMode === 'hosting'
@@ -352,6 +370,12 @@ export class MultiplayerManager {
         this.sendPacket({ type: 'hello', player: this.buildLocalRemoteState() });
         this.emitChange();
       });
+    });
+
+    client.on('reconnect', () => {
+      if (this.client !== client) return;
+      this.statusText = `🟡 房间 ${this.roomCode} · 网络波动，正在自动重连 ${broker.name}...`;
+      this.emitChange();
     });
 
     client.on('message', (_topic, payload) => {
@@ -366,7 +390,7 @@ export class MultiplayerManager {
 
     client.on('error', () => {
       if (this.client !== client) return;
-      if (!client.connected) {
+      if (!hasConnectedOnce) {
         if (this.connectTimeoutId) {
           window.clearTimeout(this.connectTimeoutId);
           this.connectTimeoutId = null;
@@ -381,7 +405,7 @@ export class MultiplayerManager {
     if (this.roomMode === 'hosting' || this.roomMode === 'joined') {
       this.sendPacket({
         type: 'leave',
-        playerId: this.profile.playerId,
+        playerId: this.tabSessionId,
         nickname: this.profile.nickname,
       });
     }
@@ -429,7 +453,7 @@ export class MultiplayerManager {
   private handleIncomingPacket(pkt: NetPacket): void {
     if (!pkt || typeof pkt !== 'object') return;
     if (pkt.type === 'hello') {
-      if (pkt.player.id === this.profile.playerId) return;
+      if (pkt.player.id === this.tabSessionId) return;
       const isNew = !this.remotePlayers.has(pkt.player.id);
       this.remotePlayers.set(pkt.player.id, { ...pkt.player, lastSeen: performance.now() });
       if (isNew) {
@@ -442,7 +466,7 @@ export class MultiplayerManager {
       }
       this.emitChange();
     } else if (pkt.type === 'state') {
-      if (pkt.player.id === this.profile.playerId) return;
+      if (pkt.player.id === this.tabSessionId) return;
       const prev = this.remotePlayers.get(pkt.player.id);
       const wasMissing = !prev;
       this.remotePlayers.set(pkt.player.id, {
@@ -455,7 +479,7 @@ export class MultiplayerManager {
         this.emitChange();
       }
     } else if (pkt.type === 'leave') {
-      if (pkt.playerId === this.profile.playerId) return;
+      if (pkt.playerId === this.tabSessionId) return;
       const left = this.remotePlayers.get(pkt.playerId);
       this.remotePlayers.delete(pkt.playerId);
       if (left) {
@@ -463,12 +487,12 @@ export class MultiplayerManager {
         this.emitChange();
       }
     } else if (pkt.type === 'chat') {
-      if (pkt.msg.senderId === this.profile.playerId) return;
+      if (pkt.msg.senderId === this.tabSessionId) return;
       if (this.seenChatIds.has(pkt.msg.id)) return;
       this.seenChatIds.add(pkt.msg.id);
       this.receiveChatMessage(pkt.msg);
     } else if (pkt.type === 'skill') {
-      if (pkt.playerId === this.profile.playerId) return;
+      if (pkt.playerId === this.tabSessionId) return;
       this.callbacks.onRemoteSkill?.(pkt.playerId, pkt.skillId, pkt.x, pkt.y, pkt.z);
     } else if (pkt.type === 'friend_req' || pkt.type === 'friend_accept' || pkt.type === 'gift') {
       this.handleTargetedSocialPacket(pkt);
@@ -533,7 +557,7 @@ export class MultiplayerManager {
   private buildLocalRemoteState(): RemotePlayerState {
     const s = this.lastLocalSnap;
     return {
-      id: this.profile.playerId,
+      id: this.tabSessionId,
       nickname: this.profile.nickname,
       avatarColor: this.profile.avatarColor,
       level: s?.level ?? 1,
@@ -557,7 +581,7 @@ export class MultiplayerManager {
     if (this.roomMode !== 'hosting' && this.roomMode !== 'joined') return;
     this.sendPacket({
       type: 'skill',
-      playerId: this.profile.playerId,
+      playerId: this.tabSessionId,
       skillId,
       x,
       y,
@@ -571,7 +595,7 @@ export class MultiplayerManager {
     if (!text) return;
     const msg: ChatMessage = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      senderId: this.profile.playerId,
+      senderId: this.tabSessionId,
       senderName: this.profile.nickname,
       senderColor: this.profile.avatarColor,
       text,
@@ -823,11 +847,11 @@ export class MultiplayerManager {
     return this.aiCompanionsEnabled;
   }
 
-  /** Per-frame tick: sends local player state at 12 Hz, prunes timed-out peers & animates AI companions */
+  /** Per-frame tick: sends local player state at 6 Hz (anti-rate-limit), prunes timed-out peers & animates AI companions */
   public update(dt: number, localSnap: LocalPlayerSnapshot): void {
     this.lastLocalSnap = localSnap;
     this.syncTimer += dt;
-    if (this.syncTimer >= 0.085 && (this.roomMode === 'hosting' || this.roomMode === 'joined')) {
+    if (this.syncTimer >= 0.165 && (this.roomMode === 'hosting' || this.roomMode === 'joined')) {
       this.syncTimer = 0;
       this.sendPacket({
         type: 'state',
@@ -835,14 +859,14 @@ export class MultiplayerManager {
       });
     }
 
-    // Prune disconnected real peers after 9s of silence
+    // Prune disconnected real peers after 18s of silence
     this.pruneTimer += dt;
-    if (this.pruneTimer >= 2.0) {
+    if (this.pruneTimer >= 2.5) {
       this.pruneTimer = 0;
       const now = performance.now();
       let removed = false;
       for (const [id, p] of this.remotePlayers) {
-        if (!p.isAi && now - p.lastSeen > 9000) {
+        if (!p.isAi && now - p.lastSeen > 18000) {
           this.remotePlayers.delete(id);
           this.pushSystemChat(`🔌 ${p.nickname} 已离线`);
           removed = true;
